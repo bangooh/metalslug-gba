@@ -8,7 +8,43 @@ Unofficial native Game Boy Advance fan port by **Bangoo**. This repository conta
 
 No original game ROM, BIOS, complete extracted artwork, music, or compiled GBA ROM is distributed here. Reconstructed editor files and build products remain on your computer. This publication uses a new history; older development snapshots are not part of it.
 
-## Required original files
+## Current build status and recovered clean build
+
+The original-ROM extraction route below depends on `correo415415/mslug-decompiled`
+commit `574a517547f05bc8c1539fab1b7d566035543496`. That repository currently returns
+404. A fresh clone plus `mslug.zip` and `neogeo.zip` is therefore **not sufficient**
+for that route. It still works only if the required upstream checkout is available.
+
+The supported recovery route clean-compiles this repository's code with a
+separately supplied, locally held **MetalSlug-GBA-0.9.0-Offline-Source.zip**.
+The corrected pack must have SHA-256 `5659414a7b61915fa047e9cb787e2095f0d6e65d495a30d098a06eb1ac7e63f1`.
+The pack contains recovered game assets and is not distributed in this public
+repository. Without that pack or the original upstream checkout, a complete build
+is not currently available. This is a clean compilation from recovered assets,
+not a restoration of the original-ROM extraction pipeline.
+
+Install Python 3.12, Pillow, numpy, and GNU Arm Embedded GCC 14.2.Rel1 first:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install Pillow numpy
+python3 build_recovered.py \
+  --recovery-pack /path/to/MetalSlug-GBA-0.9.0-Offline-Source.zip \
+  --cc /path/to/arm-none-eabi-gcc \
+  --verify-release
+```
+
+Every run uses a new temporary directory and compiles all 288 units without
+reusing object files. Only `art/` and `generated/` are imported from the pack;
+compiler tools and gameplay sources come from this checkout. No upstream download
+occurs. Output: `dist/metal-slug-gba-native-v0.9.0.gba`, with a build report at
+`dist/recovered-build.json`. Omit `--verify-release` when intentionally modifying
+the game; the flag requires byte-identical release output.
+
+See [REBUILD.md](REBUILD.md) for recovery scope and the guarded link-identity rule.
+
+## Original-ROM route: required files
 
 Prepare two ZIP archives: **`mslug.zip` (Metal Slug 1 / Neo Geo)** and **`neogeo.zip` (Neo Geo BIOS)**. Pass their local paths to `--rom` and `--bios`. They are not included in this repository.
 
@@ -42,7 +78,7 @@ The repository builder currently requires the `.bin` names above, including case
 
 Place these BIOS members at the ZIP root, not inside a subfolder. A BIOS archive containing only another regional BIOS or UniBIOS is insufficient: this build requires the specific members and SHA-256 values listed above and in the manifest. Additional unrelated members are allowed.
 
-## Build
+## Original-ROM build (requires the missing upstream checkout)
 
 Validated on Linux x86-64 with Python 3.12, host GCC/G++, Git, and **GNU Arm Embedded GCC 14.2.Rel1**. Install these tools first. Other compiler versions and native Windows/macOS builds have not been validated; Windows users can use a Linux environment such as WSL.
 

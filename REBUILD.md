@@ -1,6 +1,33 @@
-# Rebuilding from original input files
+# Rebuilding Metal Slug GBA 0.9.0
 
-Use the command in README.md. The supported entry point is `build_rom.py`; historical editing and diagnostic tools are also retained, but they are not alternative clean-build entry points.
+## Supported recovery build
+
+Run `build_recovered.py` as shown in README.md. The separately supplied corrected
+recovery ZIP is required and checked by SHA-256 before extraction. It is not
+included or publicly hosted here. Python 3.12, Pillow, numpy, and GNU Arm Embedded
+GCC 14.2.Rel1 are required. Once installed, compilation needs no network access.
+
+This entry point stages only the pack's art and generated assets in a new
+`.work/recovered-*` directory, copies source and tools from the current checkout,
+and compiles every unit without an object cache. Temporary files are cleaned up;
+the ROM and report remain in `dist/`. No prebuilt ROM is copied from the pack.
+The validated output is 33,518,376 bytes with SHA-256
+`51459b145f87e263ea4b77af3daf9e1bc41aaad7d77c6fd349fb554c98da4f9c`.
+
+The recovery repaired drawing tables and recomputed palette-usage masks. All
+output bytes except the 16-byte link identity were compared with the supplied
+original release before restoring that identity. `tools/build_fingerprint.py`
+restores it only for the exact audited input digest; changed source/header/asset
+inputs use their freshly computed identity. No output-ROM patch is applied.
+This does not recover the upstream decompilation or all original-ROM converters.
+
+## Original-ROM extraction route (currently blocked without an upstream backup)
+
+`build_rom.py` requires upstream commit
+`574a517547f05bc8c1539fab1b7d566035543496`. The upstream repository currently
+returns 404. The historical pipeline below is documented for users who retained
+that checkout, not as a working download route. The public repository alone is
+not a self-contained asset bundle.
 
 ## Inputs and dependencies
 
@@ -26,7 +53,7 @@ Use the command in README.md. The supported entry point is `build_rom.py`; histo
 python3 -m unittest discover -s tests -v
 ```
 
-These synthetic tests check patch application and rejection of incorrect source/result hashes and invalid edit positions. They do not require or include original artwork. A full cartridge build requires the original inputs and compiler.
+These synthetic tests check patch application and rejection of incorrect source/result hashes and invalid edit positions. They do not require or include original artwork. A full cartridge build requires either the recovery pack and compiler, or the original inputs, upstream checkout and full conversion dependencies.
 
 ## Reproducibility
 
@@ -34,6 +61,6 @@ The verified **0.9.0** build produces a 33,518,376-byte ROM. SHA-256: `51459b145
 
 Output: `dist/metal-slug-gba-native-v0.9.0.gba`.
 
-Build and asset reconstruction checks passed with the tested inputs and compiler. The embedded link compatibility fingerprint includes the version; both linked consoles must run the same 0.9.0 build.
+Original asset reconstruction was verified when the upstream checkout was available. The recovery route is separately verified by a fresh 288-unit compilation and exact release hash comparison. The embedded link compatibility fingerprint includes the version; both linked consoles must run the same 0.9.0 build.
 
 These checks do not establish full game correctness, performance, compatibility with other inputs/toolchains, or legal clearance. No new hardware gameplay test was performed for this release. No automatic CI workflow uploads ROMs or assets.
