@@ -1,66 +1,86 @@
 # Rebuilding Metal Slug GBA 0.9.0
 
-## Supported recovery build
+## Standalone original-ROM build
 
-Run `build_recovered.py` as shown in README.md. The separately supplied corrected
-recovery ZIP is required and checked by SHA-256 before extraction. It is not
-included or publicly hosted here. Python 3.12, Pillow, numpy, and GNU Arm Embedded
-GCC 14.2.Rel1 are required. Once installed, compilation needs no network access.
+Required project inputs are this repository, `mslug.zip`, and `neogeo.zip`.
+There is no upstream checkout, recovery pack, previous GBA cartridge, or asset
+download in this route. See README.md for required ZIP members and hashes.
 
-This entry point stages only the pack's art and generated assets in a new
-`.work/recovered-*` directory, copies source and tools from the current checkout,
-and compiles every unit without an object cache. Temporary files are cleaned up;
-the ROM and report remain in `dist/`. No prebuilt ROM is copied from the pack.
-The validated output is 33,518,376 bytes with SHA-256
+Tested environment: Linux x86-64, Python 3.12, host GCC/G++, GNU Arm Embedded
+GCC 14.2.Rel1. Install `requirements.txt` before building. Native Windows/macOS
+builds are not validated; Windows users can use WSL.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 build_rom.py --rom /path/to/mslug.zip --bios /path/to/neogeo.zip \
+  --cc /path/to/arm-none-eabi-gcc
+```
+
+After dependencies are installed, conversion and compilation need no network.
+Output: `dist/metal-slug-gba-native-v0.9.0.gba`.
+Build report: `generated/native-build.json`.
+Allow several GB of disk space and several minutes.
+
+## Extraction pipeline
+
+1. Validate original members by size and SHA-256.
+2. Normalize P-ROM bytes and stage inputs under `.work/input`.
+3. Extract game tables directly from P-ROM, using address/name metadata in
+   `assets/source-symbols.json`. No decompiled ASM/C checkout is required.
+4. Decode original C/S graphics using `tools/neogeo_extract`, restore ROM-relative
+   pixel edits, and rebuild drawing, background, font and presentation data.
+5. Execute the original M1 sound driver with bundled Z80/YMFM cores and V-ROM
+   samples. Convert stereo output to 6000 Hz mono IMA and selected PCM caches.
+6. Compile all native game sources and link the cartridge.
+
+`assets/upstream-reference-hashes.json` preserves historical provenance hashes
+used by content-guarded release overrides. They are NOT hashes of files fetched
+or validated by the current build. Actual input ROM hashes are checked separately.
+
+## Audio and historical release distinction
+
+The unavailable historical sound renderer was independently reconstructed.
+The new audio is generated from original M1/V files; no historical audio blob is
+embedded in the repository. Its samples differ from the historical release.
+`assets/audio-capture-windows.json` preserves the historical capture lengths and
+loop offsets as explicit conversion settings, not newly detected natural endings.
+Track/stop tables are read from M1, and replies are captured during execution.
+
+The standalone ROM therefore is **not byte-identical to the old release**. Its
+new fingerprint deliberately prevents treating changed inputs as the original
+link build. Use the same ROM on both linked consoles. Physical link, full mission
+playthrough and listening tests remain outside this build verification.
+
+See `audit/standalone-build.json` for the clean-build output hash, checks and
+limitations. This report distinguishes extraction/compilation from gameplay tests.
+
+## Optional historical recovery route
+
+`build_recovered.py` remains available for owners of the corrected private
+`MetalSlug-GBA-0.9.0-Offline-Source.zip` with SHA-256
+`5659414a7b61915fa047e9cb787e2095f0d6e65d495a30d098a06eb1ac7e63f1`.
+It is NOT required by `build_rom.py`, and the pack is not publicly distributed.
+
+```sh
+python3 build_recovered.py --recovery-pack /path/to/MetalSlug-GBA-0.9.0-Offline-Source.zip \
+  --cc /path/to/arm-none-eabi-gcc --verify-release
+```
+
+This optional route clean-compiles recovered assets and reproduces the historical
+33,518,376-byte ROM with SHA-256
 `51459b145f87e263ea4b77af3daf9e1bc41aaad7d77c6fd349fb554c98da4f9c`.
+The guarded original link identity in `tools/build_fingerprint.py` applies only
+to the exact audited historical input digest. Other inputs receive new identities.
 
-The recovery repaired drawing tables and recomputed palette-usage masks. All
-output bytes except the 16-byte link identity were compared with the supplied
-original release before restoring that identity. `tools/build_fingerprint.py`
-restores it only for the exact audited input digest; changed source/header/asset
-inputs use their freshly computed identity. No output-ROM patch is applied.
-This does not recover the upstream decompilation or all original-ROM converters.
-
-## Original-ROM extraction route (currently blocked without an upstream backup)
-
-`build_rom.py` requires upstream commit
-`574a517547f05bc8c1539fab1b7d566035543496`. The upstream repository currently
-returns 404. The historical pipeline below is documented for users who retained
-that checkout, not as a working download route. The public repository alone is
-not a self-contained asset bundle.
-
-## Inputs and dependencies
-
-- Game and BIOS ZIP files matching `assets/input-hashes.json`. Exact required members are checked for size and SHA-256; ambiguous duplicate members are rejected. BIOS members must be at the ZIP root.
-- Python dependencies in `requirements.txt`.
-- Git and host C/C++ compilers for source utilities and audio rendering.
-- GNU Arm Embedded GCC 14.2.Rel1 (tested). Pass its `arm-none-eabi-gcc` executable via `--cc`, or put it in PATH.
-- Upstream `correo415415/mslug-decompiled` revision `574a517547f05bc8c1539fab1b7d566035543496`. The wrapper fetches it into `.work/upstream`, or checks the revision of the supplied `--source` checkout. An existing checkout at another revision is rejected.
-
-## Pipeline
-
-1. Validate original ZIP members before creating asset outputs.
-2. Import source catalogs, original tiles, FIX graphics, maps, and palettes from the supplied game ROM.
-3. Reconstruct the local editor inputs from `assets/index.json`. Every image checks the ROM-derived base hash, applies the indexed changed pixels, and checks the resulting hash. JSON editor files also check their exact reconstructed byte hash.
-4. Apply the existing font, character, HUD, background, and presentation conversion stages. Audio is rendered from the supplied original files locally.
-5. Compile and link the native GBA program. Read `generated/native-build.json` for the resulting size and hash.
-
-`art/`, `generated/`, `build/`, `dist/`, validation images, and `.work/` are local build products and are ignored by Git. Keep ROM/BIOS inputs outside the repository. Ignoring files is only a guardrail: do not use `git add -f` on these outputs.
-
-## Checks without original inputs
+## Local checks and publication scope
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-These synthetic tests check patch application and rejection of incorrect source/result hashes and invalid edit positions. They do not require or include original artwork. A full cartridge build requires either the recovery pack and compiler, or the original inputs, upstream checkout and full conversion dependencies.
-
-## Reproducibility
-
-The verified **0.9.0** build produces a 33,518,376-byte ROM. SHA-256: `51459b145f87e263ea4b77af3daf9e1bc41aaad7d77c6fd349fb554c98da4f9c`.
-
-Output: `dist/metal-slug-gba-native-v0.9.0.gba`.
-
-Original asset reconstruction was verified when the upstream checkout was available. The recovery route is separately verified by a fresh 288-unit compilation and exact release hash comparison. The embedded link compatibility fingerprint includes the version; both linked consoles must run the same 0.9.0 build.
-
-These checks do not establish full game correctness, performance, compatibility with other inputs/toolchains, or legal clearance. No new hardware gameplay test was performed for this release. No automatic CI workflow uploads ROMs or assets.
+These synthetic tests verify pixel recipe validation, not a full ROM build.
+For a clean build use a fresh clone, not an old `generated/` directory.
+`art/`, `generated/`, `build/`, `dist/`, and `.work/` stay local and are ignored.
+Do not force-add them or upload original inputs/output ROMs to public releases.

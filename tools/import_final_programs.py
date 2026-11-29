@@ -92,7 +92,7 @@ def main():
  array('struct FinalTerrainStamp','final_stamp',vals([c.signed(at),-c.signed(at+2),sw,sh])+',final_stamp_cells')
  files=['asm/enemies/bosses/gunship_m5boss_finalboss_06dfe8.s','asm/enemies/bosses/m5tank_finalboss_scriptedprop_071ffc.s']
  ledger=c.ledger();ledger.update(prom_sha256=digest,roots=ROOTS,tables=TABLES,rank_sources=RANKS,templates=templates,
-  source_files={p:hashlib.sha256((args.source/p).read_bytes()).hexdigest() for p in files},source_ranges=[dict(start=0x71068,end_exclusive=0x72fc8,sha256=hashlib.sha256(raw[0x71068:0x72fc8]).hexdigest())],
+  source_files={p:json.loads((R/'assets/upstream-reference-hashes.json').read_text())[p] for p in files},source_ranges=[dict(start=0x71068,end_exclusive=0x72fc8,sha256=hashlib.sha256(raw[0x71068:0x72fc8]).hexdigest())],
   implementation=['src/final_boss.c','src/final_parts.c'],validation='Source conversion only, not gameplay validation',complete_port=False)
  for name,data in [('final-programs.h','\n'.join(h)),('final-programs.c','\n'.join(out)),('final-source.json',json.dumps(ledger,indent=2))]:(R/'generated'/name).write_text(data+'\n')
 if __name__=='__main__':main()

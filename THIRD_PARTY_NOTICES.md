@@ -10,7 +10,7 @@ Copyright (c) 2026 Metal Slug 1 decompilation contributors. The upstream MIT lic
 
 ## Build dependencies
 
-The pinned upstream checkout supplies audio-rendering dependencies under `mrom/tools/sndrender/third_party`: **ymfm** and **z80**. Their original license files remain in that checkout; copies are retained in `LICENSES/ymfm.txt` and `LICENSES/z80.txt` for reference. They are build dependencies, not a license for the rendered soundtrack.
+The audio extractor bundles **ymfm** (https://github.com/aaronsgiles/ymfm, BSD-3-Clause) and **z80** (https://github.com/superzazu/z80, MIT) under `tools/audio_renderer/third_party/`. Their original license files are retained beside the sources and in `LICENSES/`. These cores run only during local asset conversion, not on the GBA. They do not license the rendered soundtrack. The extraction wrapper is independently reconstructed; the unavailable upstream checkout is no longer a build dependency.
 
 Python packages (Pillow, NumPy, SciPy, Capstone, Unicorn), the host toolchain, and the GNU Arm toolchain are installed separately under their own licenses. They are not bundled here.
 

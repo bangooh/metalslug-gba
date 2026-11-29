@@ -170,7 +170,7 @@ def main():
   'asm/enemies/soldiers/barrel_paratrooper_shield_tank_066000.s','asm/video/camera_relink_wrap_scroll_06896a.s']
  ledger=c.ledger();ledger.update(prom_sha256=digest,roots=ROOTS,tables=TABLES,rank_sources=rank_sources,templates=templates,
   implementation=['src/m5.c','src/m5_children.c','src/m5_stage.c','src/m5_turret.c'],
-  source_files={file:hashlib.sha256((args.source/file).read_bytes()).hexdigest() for file in source_files},
+  source_files={file:json.loads((R/'assets/upstream-reference-hashes.json').read_text())[file] for file in source_files},
   source_ranges=[dict(start=lo,end_exclusive=hi,sha256=hashlib.sha256(raw[lo:hi]).hexdigest()) for lo,hi in ((0x6f17e,0x71068),(0x682d0,0x68ba2),(0x4cbd4,0x4d6ec),(0x415a2,0x417ac),(0x42188,0x42206),(0x41bc6,0x41c1a))],
   path_fields=fields,path_callbacks=calls,path_commands=[dict(source=at,native_index=i) for at,i in seen.items()],
   validation='Source conversion only, not gameplay validation',complete_port=False)

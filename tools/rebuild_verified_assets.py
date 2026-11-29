@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild v191 source catalogs, graphics, presentation and audio from ROMs.
+"""Rebuild 0.9.0 source catalogs, graphics, presentation and audio from ROMs.
 Editor inputs are reconstructed locally from ROM-relative pixel edit recipes.
 """
 import argparse,subprocess,sys,json,shutil
@@ -11,7 +11,7 @@ def main():
  compiler=shutil.which(a.cc)
  if compiler is None:p.error('ARM compiler was not found: '+a.cc)
  a.cc=str(Path(compiler).resolve())
- if not a.source.is_dir() or not a.rom.is_file() or not a.bios.is_file():p.error('Source checkout, game ROM and BIOS must exist')
+ if not a.source.is_dir() or not a.rom.is_file() or not a.bios.is_file():p.error('Local staging directory, game ROM and BIOS must exist')
  def run(name,*args):
   print('Rebuild stage: '+name,flush=True)
   subprocess.run([sys.executable,str(R/'tools'/name),*map(str,args)],cwd=R,check=True)
@@ -33,7 +33,7 @@ def main():
  run('repair_affine_cloud_padding.py')
  for name in ['bridge-horizontal.inc','blast-packed.inc']:(R/'generated'/name).unlink(missing_ok=True)
  run('build_bridge_horizontal_chunks.py');run('build_blast_packed.py')
- run('import_full_audio.py','--upstream',a.source,'--rom',a.rom,'--workers','4')
+ run('import_full_audio.py','--rom',a.rom,'--workers','4')
  run('import_audio_tempo.py','--rom',a.rom)
  run('build_audio_ima_fast.py')
  run('import_audio_pcm_cache.py');run('pack_audio_pcm_lossless.py')

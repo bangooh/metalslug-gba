@@ -2,38 +2,25 @@
 
 [![Metal Slug GBA 소개 영상 — 클릭하여 YouTube에서 보기](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
-Bangoo의 비공식 GBA 팬 포트입니다. 현재 가능한 복구 빌드와 외부 저장소가 필요한 원본 추출 빌드를 아래에 구분해 안내합니다.
+Bangoo의 비공식 GBA 팬 포트입니다. 원본 게임·BIOS ZIP과 공개 소스로 로컬 빌드하는 방법을 안내합니다.
 
 원본 ROM·BIOS·완성된 원작 그래픽·음원·GBA ROM은 이 저장소에 포함하지 않습니다. 과거 개발 이력이 없는 별도 공개 저장소이며, 복원된 파일은 사용자 컴퓨터에서만 생성됩니다.
 
-## 현재 가능한 클린 컴파일
+## 원본 ZIP만으로 빌드
 
-기존 원본 추출 경로가 의존하는 `correo415415/mslug-decompiled` 저장소가 현재 404를 반환합니다. 따라서 **이 저장소와 `mslug.zip`·`neogeo.zip`만으로는 원본 추출 빌드를 완료할 수 없습니다.** 지정 커밋의 별도 보관본이 필요합니다.
+필요한 프로젝트 파일은 **이 Git 저장소와 `mslug.zip`, `neogeo.zip`**입니다.
+컴파일러와 Python 의존성을 설치한 후에는 외부 디컴파일 저장소, 복구 에셋 ZIP,
+기존 GBA ROM 없이 변환과 빌드를 수행합니다.
 
-대신 별도로 보관한 **MetalSlug-GBA-0.9.0-Offline-Source.zip**을 지정하면, 복구된 변환 데이터를 사용하여 현재 Git 소스를 새 폴더에서 처음부터 컴파일할 수 있습니다. 필요한 ZIP의 SHA-256은 `5659414a7b61915fa047e9cb787e2095f0d6e65d495a30d098a06eb1ac7e63f1`입니다. 수정 전 복구 ZIP은 사용할 수 없습니다.
+그래픽·게임 데이터는 원본 ROM에서 추출합니다. 오디오는 원본 M1/V ROM을
+번들된 Z80/YMFM 코어로 실행하여 생성합니다. **새 오디오 렌더러의 출력은 기존
+0.9.0과 바이트 단위로 다르므로 ROM 해시도 달라집니다.** 기존 캡처 길이·루프
+위치는 변환 설정으로 유지합니다. 링크 플레이에서는 양쪽에 같은 새 ROM을 사용하세요.
 
-이 묶음에는 게임 에셋이 포함되어 공개 저장소에 배포하지 않습니다. 복구 묶음이나 원본 디컴파일 저장소 보관본이 없는 사용자는 현재 전체 빌드를 진행할 수 없습니다. **이 경로는 변환 데이터 기반 클린 컴파일이며, 원본 ROM 재추출 경로를 복원한 것은 아닙니다.**
+검증 범위와 기존 ROM의 정확한 복구 경로는 [REBUILD.md](REBUILD.md)를 확인하세요.
+복구 ZIP은 새 빌드 경로에서 필요하지 않습니다.
 
-Python 3.12, Pillow, numpy, GNU Arm Embedded GCC 14.2.Rel1을 설치한 뒤 실행합니다. Linux x86-64에서 검증했으며 Windows는 WSL을 이용할 수 있습니다.
-
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install Pillow numpy
-python3 build_recovered.py \
-  --recovery-pack /path/to/MetalSlug-GBA-0.9.0-Offline-Source.zip \
-  --cc /path/to/arm-none-eabi-gcc \
-  --verify-release
-```
-
-매번 새 임시 폴더에서 288개 소스를 모두 컴파일하며 기존 오브젝트 파일을 재사용하지 않습니다. ZIP에서는 `art/`와 `generated/`만 읽고, 게임 코드와 빌드 도구는 현재 Git 소스를 사용합니다. 외부 저장소 다운로드는 없습니다.
-
-결과: `dist/metal-slug-gba-native-v0.9.0.gba`와 `dist/recovered-build.json`.
-`--verify-release`는 기존 0.9.0과 SHA-256이 다르면 실패합니다. 게임 코드를 의도적으로 수정할 때는 이 옵션을 빼세요.
-
-링크용 빌드 식별값은 검증된 복구 입력 해시에만 원본 값을 적용합니다. 입력 소스·헤더·에셋이 바뀌면 새 식별값을 사용합니다. 자세한 내용은 [REBUILD.md](REBUILD.md)에 있습니다.
-
-## 기존 원본 추출 경로: 필요한 원본 파일
+## 필요한 원본 파일
 
 **`mslug.zip`(네오지오 메탈슬러그 1)**과 **`neogeo.zip`(네오지오 BIOS)**을 준비하고, 각각의 로컬 경로를 `--rom`과 `--bios`에 지정하세요. 두 파일은 저장소에 포함하지 않습니다.
 
@@ -78,9 +65,9 @@ python3 -m pip install -r requirements.txt
 python3 build_rom.py --rom /경로/mslug.zip --bios /경로/neogeo.zip --cc /경로/arm-none-eabi-gcc
 ```
 
-원본 ZIP 내부 파일의 이름·크기·SHA-256은 [입력 목록](assets/input-hashes.json)을 확인하세요. 저작권 자료의 다운로드 링크는 제공하지 않습니다. 최초 실행 시 고정된 버전의 upstream 소스를 내려받습니다. 수 GB의 여유 공간이 필요합니다.
+원본 ZIP 내부 파일의 이름·크기·SHA-256은 [입력 목록](assets/input-hashes.json)을 확인하세요. 저작권 자료의 다운로드 링크는 제공하지 않습니다. 의존성 설치 후 변환·컴파일에는 다운로드가 필요하지 않습니다. 수 GB의 여유 공간이 필요합니다.
 
-결과는 `dist/metal-slug-gba-native-v0.9.0.gba`에 생성됩니다. 릴리즈 버전은 **0.9.0**입니다. 0.9.0 빌드 및 에셋 복원 검증을 완료했습니다. 링크 플레이에서는 두 기기 모두 같은 0.9.0 빌드를 사용하세요. 용량은 33,518,376바이트이며 SHA-256은 `51459b145f87e263ea4b77af3daf9e1bc41aaad7d77c6fd349fb554c98da4f9c`입니다. 이번 작업에서 별도의 실기 플레이 검증을 수행한 것은 아닙니다.
+결과는 `dist/metal-slug-gba-native-v0.9.0.gba`에 생성됩니다. 버전 표기는 **0.9.0**을 유지하지만 기존 배포 ROM과 빌드 식별값은 다릅니다. 검증된 새 출력 해시와 제한 사항은 [빌드 검증 기록](audit/standalone-build.json)을 확인하세요. 실기 및 전체 미션 플레이 검증을 의미하지 않습니다.
 
 ## 권리 표기
 

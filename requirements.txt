@@ -1,5 +1,5 @@
 Pillow>=10
-# Optional original-instruction tests only:
+# Original CPU execution used by boot/opening extraction:
 unicorn>=2.1,<3
 
 # Native background conversion and performance reports:

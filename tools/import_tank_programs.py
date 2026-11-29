@@ -149,7 +149,7 @@ def main():
  array('struct FlightProgram','tank_flight_program','tank_flight_commands,'+str(len(rows)));array('uint16_t','tank_paths[16]',vals(paths));h.append('#endif')
  ledger=c.ledger();ledger.update(prom_sha256=digest,roots=ROOTS,tables=TABLES,rank_sources=RANKS,templates=templates,
   path_fields=fields,path_callbacks=calls,path_commands=[dict(source=at,native_index=i) for at,i in seen.items()],
-  source_files={p:hashlib.sha256((a.source/p).read_bytes()).hexdigest() for p in ['asm/enemies/bosses/m5tank_finalboss_scriptedprop_071ffc.s','asm/enemies/soldiers/bazooka_rocketvehicle_walker_06a000.s','asm/video/sprite_multi_blit_043fac.s','asm/mission/event_vm_04422a.s']},
+  source_files={p:json.loads((R/'assets/upstream-reference-hashes.json').read_text())[p] for p in ['asm/enemies/bosses/m5tank_finalboss_scriptedprop_071ffc.s','asm/enemies/soldiers/bazooka_rocketvehicle_walker_06a000.s','asm/video/sprite_multi_blit_043fac.s','asm/mission/event_vm_04422a.s']},
   source_ranges=[dict(start=lo,end_exclusive=hi,sha256=hashlib.sha256(raw[lo:hi]).hexdigest()) for lo,hi in ((0x72fc8,0x745be),(0x6a07e,0x6ba2c),(0xee1b4,0xee200))],
   implementation=['src/tank.c','src/tank_parts.c','src/tank_crew.c','src/bazooka.c'],validation='Source conversion only; not gameplay validation',complete_port=False)
  for name,data in [('tank-programs.h','\n'.join(h)),('tank-programs.c','\n'.join(out)),('tank-source.json',json.dumps(ledger,indent=2))]:(R/'generated'/name).write_text(data+'\n')

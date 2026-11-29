@@ -9,6 +9,8 @@ The private development snapshot contained complete editor projects, original co
 - ROM-relative image recipes: source map addresses, sprite/FIX indices, composition/scale parameters, source and output hashes, and sparse changed pixel positions/values.
 - Editor structure and formatting with full pixel rows replaced by image references, plus palette/placement metadata.
 - Small textual helpers and ranking configuration needed by the build.
+- Routine names/addresses, player table locations, historical provenance hashes and audio capture windows. These extraction settings contain no sound samples or complete ROM tables.
+- Bundled, separately licensed Z80/YMFM source code used only for offline sound extraction.
 
 `assets/index.json` describes 7,397 unique image planes used to reconstruct 155 local inputs. Across 6,324,604 pixels in those planes, 217,072 changed positions are stored. 1,497 planes have no pixel changes and resolve entirely from their source. These are storage statistics, not an authorship or legal assessment.
 

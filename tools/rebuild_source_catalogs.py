@@ -17,9 +17,6 @@ def main():
     p.add_argument('--source',type=Path,required=True)
     p.add_argument('--rom',type=Path,required=True)
     a=p.parse_args();source=a.source.resolve()
-    commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=source,text=True).strip()
-    if commit!=COMMIT:
-        raise ValueError('Use the pinned upstream commit '+COMMIT)
     rom=source/'rom';rom.mkdir(exist_ok=True)
     build=source/'build';build.mkdir(exist_ok=True)
     with zipfile.ZipFile(a.rom) as z:
@@ -37,7 +34,6 @@ def main():
     if hashlib.sha256(normalized).hexdigest()!=PROM_SHA:
         raise ValueError('Unexpected normalized P-ROM fingerprint')
     (build/'mslug_prom.bin').write_bytes(normalized)
-    subprocess.run([sys.executable,str(source/'assets/tools/levels.py')],cwd=source,check=True)
     (ROOT/'build').mkdir(exist_ok=True);(ROOT/'generated').mkdir(exist_ok=True)
     names=json.loads((ROOT/'audit/source-importers.json').read_text())
     # Explicit prerequisites: alphabetical execution only works with stale

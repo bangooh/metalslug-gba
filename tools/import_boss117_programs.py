@@ -94,7 +94,7 @@ def main():
  array('struct BossPatternData','boss117_patterns[B117P_COUNT]',','.join(rows))
  h.append('#endif')
  ledger=c.ledger();ledger.update(prom_sha256=digest,roots=ROOTS,tables=TABLES,rank_sources=RANKS,templates=templates,selector_bounds=SELECTORS,pattern_sources=pattern_sources,
-  source_files={p:hashlib.sha256((a.source/p).read_bytes()).hexdigest() for p in ['asm/enemies/squad/para_squad_module_081816.s','asm/enemies/squad/para_squad_helpers_08283c.s','asm/enemies/bosses/miniboss_module_083262.s'] if (a.source/p).is_file()},
+  source_files={p:json.loads((R/'assets/upstream-reference-hashes.json').read_text())[p] for p in ['asm/enemies/squad/para_squad_module_081816.s','asm/enemies/squad/para_squad_helpers_08283c.s','asm/enemies/bosses/miniboss_module_083262.s'] if p in json.loads((R/'assets/upstream-reference-hashes.json').read_text())},
   source_ranges=[dict(start=lo,end_exclusive=hi,sha256=hashlib.sha256(raw[lo:hi]).hexdigest()) for lo,hi in ((0x81908,0x832d0),(0x6dce0,0x6de52),(0x56204,0x56256),(0x31d26,0x31d7c))],
   implementation=['src/boss117.c','src/boss117_parts.c','src/boss117_effects.c'],validation='Source conversion only; not gameplay validation',complete_port=False)
  for name,data in [('boss117-programs.h','\n'.join(h)),('boss117-programs.c','\n'.join(out)),('boss117-source.json',json.dumps(ledger,indent=2))]:(R/'generated'/name).write_text(data+'\n')

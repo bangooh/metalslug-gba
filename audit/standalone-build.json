@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "version": "0.9.0",
+  "entry_point": "python3 build_rom.py --rom /path/to/mslug.zip --bios /path/to/neogeo.zip --cc /path/to/arm-none-eabi-gcc",
+  "environment": {
+    "os": "Linux x86-64",
+    "python": "3.12",
+    "arm_compiler": "GNU Arm Embedded GCC 14.2.Rel1"
+  },
+  "inputs": {
+    "project": "public repository sources and conversion metadata",
+    "game": "mslug.zip",
+    "bios": "neogeo.zip",
+    "member_hash_manifest": "assets/input-hashes.json",
+    "upstream_checkout_used": false,
+    "recovery_assets_used": false,
+    "previous_gba_used_to_build": false
+  },
+  "clean_build": {
+    "started_without": [
+      "art",
+      "generated",
+      "build",
+      "dist",
+      ".work"
+    ],
+    "compiled_units": 288,
+    "independent_build_outputs_identical": true
+  },
+  "output": {
+    "path": "dist/metal-slug-gba-native-v0.9.0.gba",
+    "bytes": 33500888,
+    "sha256": "bb849703115dd985ed6503f481f51af808709c5de3d109085f02270a793979a2",
+    "within_32_mib": true,
+    "gba_header_checksum_valid": true
+  },
+  "historical_comparison": {
+    "reference_used_only_for_comparison": true,
+    "reference_sha256": "51459b145f87e263ea4b77af3daf9e1bc41aaad7d77c6fd349fb554c98da4f9c",
+    "byte_identical_to_historical_rom": false,
+    "equal_generated_non_json_non_numpy_files": 315,
+    "different_generated_files": [
+      "native-audio-pcm.h",
+      "native-audio.ima",
+      "native-audio-runtime.h",
+      "native-link-build.h",
+      "native-audio-data.c",
+      "native-audio-pcm.s8",
+      "native-audio-runtime.ima"
+    ],
+    "audio_assets": 192,
+    "reply_values_equal": 299,
+    "maximum_reply_timing_delta_samples_at_6000_hz": 68
+  },
+  "tests": {
+    "pixel_recipe_unit_tests": {
+      "passed": 4,
+      "failed": 0
+    }
+  },
+  "limitations": [
+    "Audio is newly rendered and differs from historical 0.9.0.",
+    "Capture durations and loop positions are historical conversion settings, not freshly detected natural endings.",
+    "Use the same newly built ROM on both consoles; old link build identity is not reused.",
+    "No new hardware, full-playthrough, physical-link or listening test.",
+    "Only the stated toolchain/platform and original member hashes were verified."
+  ]
+}

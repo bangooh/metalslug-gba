@@ -83,7 +83,7 @@ def main():
  array('uint8_t','carrier_gunner_arc[128]',vals(c.byte(0x2e2320+i) for i in range(128)))
  h.append('#endif')
  ledger=c.ledger();ledger.update(prom_sha256=digest,roots=ROOTS,tables=TABLES,rank_sources=RANKS,templates=templates,
-  source_files={p:hashlib.sha256((a.source/p).read_bytes()).hexdigest() for p in ['asm/enemies/bosses/boss2_crab_carrier_07a00a.s','asm/enemies/squad/deploy_module_07fbd2.s','asm/props/fx_explosions_platforms_crew_076000.s','asm/entity/anim_op08_callbacks.s','src/kernel/task_setters_w.c']},
+  source_files={p:json.loads((R/'assets/upstream-reference-hashes.json').read_text())[p] for p in ['asm/enemies/bosses/boss2_crab_carrier_07a00a.s','asm/enemies/squad/deploy_module_07fbd2.s','asm/props/fx_explosions_platforms_crew_076000.s','asm/entity/anim_op08_callbacks.s','src/kernel/task_setters_w.c']},
   source_ranges=[dict(start=lo,end_exclusive=hi,sha256=hashlib.sha256(raw[lo:hi]).hexdigest()) for lo,hi in ((0x7dfc4,0x8008a),(0x79b6e,0x79c70),(0x79d9a,0x79e9c),(0x19cb32,0x19cb6a))],
   implementation=['src/carrier.c','src/carrier_parts.c','src/carrier_crew.c'],validation='Source conversion only; not gameplay validation',complete_port=False)
  for name,data in [('carrier-programs.h','\n'.join(h)),('carrier-programs.c','\n'.join(out)),('carrier-source.json',json.dumps(ledger,indent=2))]:(R/'generated'/name).write_text(data+'\n')
