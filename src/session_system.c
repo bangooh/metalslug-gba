@@ -11,20 +11,15 @@ static int bytes(struct NativePlayWorld*w,uint16_t at,const uint8_t*p,unsigned n
  for(unsigned i=0;i<n;i++)if(!result_rect(&w->weapons,at+32*i,0x2300|p[i],1,1,0))return session_fail(w);return 1;
 }
 static int blank(struct NativePlayWorld*w,uint16_t at,unsigned n){return result_rect(&w->weapons,hud_position(w,at),0x2320,n,1,0);}
-static int credit(struct NativePlayWorld*w,uint16_t at){
- uint8_t text[10];for(unsigned i=0;i<10;i++)text[i]=runtime_credits[i];
- unsigned n=w->session->credits;if(n<2)text[6]=32;text[8]=48+n/10;text[9]=48+n%10;return bytes(w,at,text,10);
-}
-/*52050/5223A. Keep source layout/flags; display the explicit native shared
- * balance in both regional banks. Free play affects eligibility, not digits. */
+/*52050/5223A. Keep source layout/flags, but clear both gameplay credit
+ * labels. The shared balance still controls join/continue eligibility. */
 int session_hud_global(struct NativePlayWorld*w){
  struct NativeSession*s=w->session;unsigned options=s->config.hud_options;
  if(!s->config.arcade_mode||!(options&2)){
   if(s->hud_flags&2){if(!blank(w,0x1d,16)||!blank(w,0x2fd,17))return session_fail(w);s->hud_flags&=(uint8_t)~3;}
   else if(s->hud_flags&1){
    if(!blank(w,0x1d,3)||!blank(w,0x19d,4)||!blank(w,0x2fd,4)||!blank(w,0x49d,4))return session_fail(w);
-   if(!credit(w,0x7d))return 0;
-   if(!credit(w,0x37d))return 0;
+   if(!blank(w,0x7d,10)||!blank(w,0x37d,10))return session_fail(w);
   }
  }
  if(s->config.arcade_mode&&!(options&1)){
