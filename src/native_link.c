@@ -151,7 +151,7 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*w){
  for(unsigned i=0;i<32;i++)h=hash_word(h,w->rng.words[i]);
  h=hash_word(h,w->entities.active_count);h=hash_word(h,w->enemies.mission_time);
  if(w->session){const struct NativeSession*s=w->session;h=hash_word(h,s->state|s->credits<<8|s->paused<<16|s->transition_hold<<24);
-  for(unsigned i=0;i<2;i++)h=hash_word(h,s->player[i].state|s->player[i].lives<<8);}
+  for(unsigned i=0;i<2;i++)h=hash_word(h,s->player[i].state|s->player[i].lives<<8|s->auto_fire[i].enabled<<16|s->auto_fire[i].l_held<<24);}
  if(w->scene_runtime){const struct SceneRuntime*s=w->scene_runtime;h=hash_word(h,s->camera.x);h=hash_word(h,s->camera.y);h=hash_word(h,s->command|s->scene<<16);
   for(unsigned i=0;i<sizeof(s->maps.collision);i++){h^=s->maps.collision[i];h*=16777619u;}}
  for(unsigned i=1;i<ENTITY_CAPACITY;i++){

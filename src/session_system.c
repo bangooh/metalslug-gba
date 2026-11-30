@@ -15,6 +15,7 @@ static int blank(struct NativePlayWorld*w,uint16_t at,unsigned n){return result_
  * labels. The shared balance still controls join/continue eligibility. */
 int session_hud_global(struct NativePlayWorld*w){
  struct NativeSession*s=w->session;unsigned options=s->config.hud_options;
+ s->auto_fire_hud=255; /* The global row may erase the status labels. */
  if(!s->config.arcade_mode||!(options&2)){
   if(s->hud_flags&2){if(!blank(w,0x1d,16)||!blank(w,0x2fd,17))return session_fail(w);s->hud_flags&=(uint8_t)~3;}
   else if(s->hud_flags&1){
@@ -44,4 +45,18 @@ int session_pause(struct NativePlayWorld*w,uint8_t edge){
  unsigned phase=s->pause_blink++&31;
  if(!phase)return bytes(w,0x25c,runtime_pause,5);
  if(phase==24)return bytes(w,0x25c,runtime_pause_blank,5);return 1;
+}
+
+/* Reuse the former credit cells and their existing GBA bottom-row mapping.
+ * Redraw only on changes, including scene/global HUD rebuilds. */
+int native_session_autofire_hud(struct NativePlayWorld*w){
+ struct NativeSession*s=w->session;unsigned mask=0;
+ if(s->state==SESSION_PLAY||s->state==SESSION_FINAL)
+  for(unsigned i=0;i<2;i++)if(s->auto_fire[i].enabled&&w->results.live_active[i]==1)mask|=1u<<i;
+ for(unsigned i=0;i<2;i++)if((s->auto_fire_hud^mask)&(1u<<i)){
+  uint16_t at=i?0x37d:0x7d;
+  if(mask&(1u<<i)){static const uint8_t label[]="Auto fire ";if(!bytes(w,at,label,10))return 0;}
+  else if(!blank(w,at,10))return session_fail(w);
+ }
+ s->auto_fire_hud=(uint8_t)mask;return 1;
 }
