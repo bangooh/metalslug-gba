@@ -48,8 +48,8 @@ int native_runtime_resume_link(struct NativeRuntime*,struct NativeLink*);
 /* Once attached, direct pump is blocked. Freeze local input/credit at offer,
  * poll the cable while WAIT, and do not apply the credit again to next frame. */
 enum NativeFrameResult native_runtime_link_pump(struct NativeRuntime*,uint16_t local_keys,uint8_t local_credits);
-/* Active-high GBA keys: A fire, B jump, R grenade, D-pad direction; START
- * joins/continues idle slots or pauses active slots. Select/L are unassigned.
+/* Active-high GBA keys: A jump, B fire, R grenade, D-pad direction; START
+ * joins/continues idle slots or pauses active slots. L toggles hold-B auto fire; Select is unassigned.
  * Player2 keys must come from a real producer; this is not a link protocol. */
 uint8_t native_gba_player_buttons(uint16_t);
 uint16_t native_gba_read_keys(void);

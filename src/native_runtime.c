@@ -49,7 +49,12 @@ enum NativeFrameResult native_runtime_pump(struct NativeRuntime*r,const uint16_t
  struct NativeSessionInput in={.system_edges=r->input.system_edges,.credits_added=credits,.raw_valid=1};
  for(unsigned i=0;i<2;i++){
   const struct SourceInputRecord*a=&r->input.active[i],*p=&r->input.raw[i];
-  in.player[i]=(struct PlayerSourceInput){a->held,a->edges};in.raw_player[i]=(struct PlayerSourceInput){p->held,p->edges};
+  int gameplay=r->input.mode==SOURCE_INPUT_PHYSICAL&&!r->session->paused&&
+   (r->session->state==SESSION_PLAY||r->session->state==SESSION_FINAL)&&r->world->results.live_active[i]==1;
+  struct NativeAutofire*af=&r->session->auto_fire[i];
+  native_autofire_update(af,keys[i],gameplay);
+  in.player[i]=(struct PlayerSourceInput){a->held,native_autofire_actions(af,a->held,a->edges,gameplay)};
+  in.raw_player[i]=(struct PlayerSourceInput){p->held,native_autofire_actions(af,p->held,p->edges,gameplay)};
   in.edges[i]=p->edges;in.repeat[i]=p->repeat;in.start[i]=a->held;
   unsigned state=r->world->results.live_active[i];
   if((state==0||state==2)&&(in.system_edges&(i?8:2)))in.join_requests|=1u<<i;
@@ -60,6 +65,7 @@ enum NativeFrameResult native_runtime_pump(struct NativeRuntime*r,const uint16_t
   in.join_requests|=r->join_pending;
  }
  if(!native_session_frame(r->session,r->world,&in)){fail(r);return NATIVE_FRAME_ERROR;}
+ if(!native_session_autofire_hud(r->world)){fail(r);return NATIVE_FRAME_ERROR;}
  int advanced=r->world->ticks!=before;
  if(advanced)r->half_rate=1;
  /* Pause modifies FIX/HUD too. A consumed opportunity must present those

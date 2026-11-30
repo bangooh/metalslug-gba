@@ -2,6 +2,7 @@
 #define NATIVE_SESSION_H
 #include "play_world.h"
 #include "scene_runtime.h"
+#include "native_autofire.h"
 /* Native counterpart of the boot/BIOS player controllers. Storage belongs
  * to the caller, like SceneRuntime. This does not replace released main.c. */
 enum NativeSessionState {
@@ -45,6 +46,8 @@ struct NativeSession {
  uint16_t panel_clock;
  uint8_t state,credits,transition_hold,ending,gameover_phase,ready,fault;
  uint8_t pause_allowed,paused,pause_blink,frame_hold,hud_flags;
+ struct NativeAutofire auto_fire[2];
+ uint8_t auto_fire_hud;
 };
 /* Begin on a freshly initialized NativePlayWorld before attaching a scene.
  * The scene/video/audio services must be real supplied services; missing
@@ -57,4 +60,5 @@ int native_session_begin(struct NativeSession*,struct NativePlayWorld*,
  * RETURN_TITLE is an explicit handoff; title/attract are still separate. */
 int native_session_frame(struct NativeSession*,struct NativePlayWorld*,
  const struct NativeSessionInput*);
+int native_session_autofire_hud(struct NativePlayWorld*);
 #endif

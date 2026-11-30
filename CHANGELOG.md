@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- L toggles auto fire independently for each player. While enabled, hold B
+  to keep firing within the existing weapon animation and projectile limits.
+- Show "Auto fire" in that player's former bottom credit area while enabled;
+  clear it when disabled. A remains jump and R remains grenade.
+- Auto-fire settings are included in link snapshots and desync checks. Both
+  consoles must use the same updated build.
+
 ## 0.9.1
 
 - Performance: rewritten audio mixer common path; ARM hot code moved out of ROM
