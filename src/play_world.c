@@ -195,7 +195,8 @@ int play_world_cheat_slug(struct NativePlayWorld*w,unsigned player){
  return play_world_request_slug(w,&t,3,0);
 }
 void play_world_cheat_input(struct NativePlayWorld*w,unsigned player,uint8_t edges){
- static const uint8_t code[10]={PB_UP,PB_UP,PB_DOWN,PB_DOWN,PB_LEFT,PB_RIGHT,PB_LEFT,PB_RIGHT,PB_JUMP,PB_FIRE};
+ /* Physical GBA B then A: the current input map is B=fire, A=jump. */
+ static const uint8_t code[10]={PB_UP,PB_UP,PB_DOWN,PB_DOWN,PB_LEFT,PB_RIGHT,PB_LEFT,PB_RIGHT,PB_FIRE,PB_JUMP};
  if(!w||player>1)return;
  uint8_t*step=&w->cheat_step[player],*timer=&w->cheat_timer[player];
  if(*step&&*timer&&!--*timer)*step=0;          /* about 1.5 s between presses */
