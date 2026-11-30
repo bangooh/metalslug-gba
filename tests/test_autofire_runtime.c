@@ -32,19 +32,19 @@ int main(void){
  for(unsigned i=0;i<20;i++)assert(native_runtime_pump(&r,keys,0)==NATIVE_FRAME_WAIT);
  assert(frames==before&&!s.auto_fire[0].enabled);
  step(&r,512,0);assert(s.auto_fire[0].enabled);assert(draws==frames);
- /* Compare held-B auto fire to manual B taps every ten logical ticks.
+ /* Compare held-B auto fire to manual B taps at alternating eight/seven tick intervals.
   * Player 1 and Slug/raw paths must receive exactly the same fire edges. */
  s.auto_fire[0]=(struct NativeAutofire){.enabled=1};
  source_input_reset(&r.input);
  struct SourceInput manual;source_input_reset(&manual);unsigned shots=0;
  for(unsigned tick=0;tick<120;tick++){
-  uint8_t held[2]={tick%10==0?PB_FIRE:0,0};
+  uint8_t held[2]={(tick%15==0||tick%15==8)?PB_FIRE:0,0};
   assert(source_input_frame(&manual,held,0,w.results.live_active));
   step(&r,2,0);
   unsigned fire=last.player[0].actions&PB_FIRE;
   assert(fire==(manual.active[0].edges&PB_FIRE));
   assert(fire==(last.raw_player[0].actions&PB_FIRE));shots+=!!fire;
  }
- assert(shots==12);
+ assert(shots==16);
  puts("Runtime manual/auto cadence/raw-edge/pause/2P/WAIT checks passed");
 }
