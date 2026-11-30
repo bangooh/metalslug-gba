@@ -8,7 +8,9 @@
 #define BG_FAST __attribute__((section(".bglegacy"),noinline,long_call))
 /* Exact front-to-back occlusion plus two-pass allocation. Only tiles that
  * the new display reuses are pinned before any cache slot is overwritten. */
-static uint32_t key_cache[64][1][4] __attribute__((section(".iwram.bg_cache")));
+/* perf: legacy-renderer-only cache lives in the legacy IWRAM overlay (zeroed
+ * by each overlay load, equivalent to clear_keys). Frees resident IWRAM. */
+static uint32_t key_cache[64][1][4] __attribute__((section(".bglegacy.bg_cache")));
 static uint32_t (*extra_keys)[2][4];static unsigned extra_generation;
 /* Occlusion and optional keys are mutually exclusive users of the8KiB
  * unused FIX staging loan. Free4800 bytes of IWRAM for hot executable code. */

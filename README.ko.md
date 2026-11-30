@@ -1,4 +1,4 @@
-# Metal Slug GBA 0.9.0 — 원본 파일 기반 로컬 빌더
+# Metal Slug GBA 0.9.1 — 원본 파일 기반 로컬 빌더
 
 [![Metal Slug GBA 소개 영상 — 클릭하여 YouTube에서 보기](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
@@ -67,7 +67,7 @@ python3 build_rom.py --rom /경로/mslug.zip --bios /경로/neogeo.zip --cc /경
 
 원본 ZIP 내부 파일의 이름·크기·SHA-256은 [입력 목록](assets/input-hashes.json)을 확인하세요. 저작권 자료의 다운로드 링크는 제공하지 않습니다. 의존성 설치 후 변환·컴파일에는 다운로드가 필요하지 않습니다. 수 GB의 여유 공간이 필요합니다.
 
-결과는 `dist/metal-slug-gba-native-v0.9.0.gba`에 생성됩니다. 버전 표기는 **0.9.0**을 유지하지만 기존 배포 ROM과 빌드 식별값은 다릅니다. 검증된 새 출력 해시와 제한 사항은 [빌드 검증 기록](audit/standalone-build.json)을 확인하세요. 실기 및 전체 미션 플레이 검증을 의미하지 않습니다.
+결과는 `dist/metal-slug-gba-native-v0.9.1.gba`에 생성됩니다. 0.9.1은 0.9.0 대비 성능 개선, 화면 정렬 수정, A=점프·B=발사 조작 변경을 포함합니다(CHANGELOG 참고). 0.9.0 출력 해시와 제한 사항은 [빌드 검증 기록](audit/standalone-build.json)을 확인하세요. 실기 및 전체 미션 플레이 검증을 의미하지 않습니다.
 
 ## 권리 표기
 

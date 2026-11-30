@@ -66,3 +66,17 @@ M1HASH int m1_stream_plan_unique(struct M1TileStream*s,unsigned count){
  }
  return finish_plan(s,needed);
 }
+
+/* perf: plan from a live-slot bitmap (slots referenced by on-screen cells).
+ * Identical to m1_stream_plan_unique when live has exactly the slots of the
+ * frame's resident ids and uploads[0..needed) holds its missing ids in
+ * first-appearance order. ROM: 2x256 word steps instead of a find per id. */
+__attribute__((noinline)) int m1_stream_plan_live(struct M1TileStream*s,const uint32_t live[32],unsigned needed){
+ static const uint32_t spread[16]={0,1,0x100,0x101,0x10000,0x10001,0x10100,0x10101,
+  0x1000000,0x1000001,0x1000100,0x1000101,0x1010000,0x1010001,0x1010100,0x1010101};
+ if(!s||s->capacity<2||s->capacity>M1_VRAM_TILES||needed>=s->capacity)return 0;
+ uint32_t*pin=(uint32_t*)s->pinned;
+ for(unsigned i=0;i<M1_VRAM_TILES/4;i++)pin[i]=((pin[i]&0x01010101u)<<1)|spread[(live[i>>3]>>((i&7)*4))&15];
+ s->pinned[0]=1;
+ return finish_plan(s,needed);
+}

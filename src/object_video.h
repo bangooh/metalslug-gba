@@ -34,6 +34,7 @@ struct NativeObjectFrame {
  uint16_t palette_spills; /* Pressure-only sharing; occupies former ARM tail padding. */
  uint16_t tile_compactions;
  uint8_t dense_layout; /* bit0: dense ROM layout; bit1: tile-only row clipping */
+ uint8_t compact_clean; /* perf: uploads[0..n) are mutually distinct since the last compaction (former tail padding). */
 };
 void native_object_begin(struct NativeObjectFrame*,unsigned tile_budget);
 /* Call after writing palettes[]/palette_used[]/palette_count directly. */
