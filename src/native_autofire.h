@@ -8,9 +8,9 @@ static inline void native_autofire_update(struct NativeAutofire*s,uint16_t keys,
  unsigned down=!!(keys&(1u<<9));
  if(allowed&&down&&!s->l_held)s->enabled^=1;
  s->l_held=(uint8_t)down;
- /* Four logical ticks per tap (~7.5 taps/sec at the 30 Hz game rate).
+ /* Ten logical ticks per tap (~3 taps/sec at the 30 Hz game rate).
   * Advance once for both player and raw/Slug inputs, never on WAIT. */
- if(allowed&&s->enabled&&(keys&2))s->phase=(s->phase+1)&3;
+ if(allowed&&s->enabled&&(keys&2))s->phase=s->phase==9?0:s->phase+1;
  else s->phase=0;
 }
 static inline uint8_t native_autofire_actions(const struct NativeAutofire*s,uint8_t held,uint8_t edges,int allowed){
