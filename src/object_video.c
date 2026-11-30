@@ -17,7 +17,7 @@ void native_object_palette_touch(void){memo_count=0;}
 void native_object_begin(struct NativeObjectFrame*f,unsigned budget){
  if(!f)return;native_object_bridge_scratch(0,0);f->mutable_generation=0;f->count=f->upload_count=f->tile_count=f->palette_count=f->affine_count=f->ready=f->fault=0;
  f->tile_budget=budget<=NATIVE_OBJ_TILE_LIMIT?budget:0;f->dense_layout=0;
- f->palette_protected=f->palette_spills=f->tile_compactions=0;f->palette_merges=f->palette_exact=f->palette_merge_error=0;f->palette_tolerance=5;
+ f->palette_protected=f->palette_spills=f->tile_compactions=0;f->compact_clean=0;f->palette_merges=f->palette_exact=f->palette_merge_error=0;f->palette_tolerance=5;
  for(unsigned i=0;i<256;i++)f->scratch.uploads[i]=0;
  for(unsigned i=0;i<16;i++){f->scratch.palettes[i].valid=0;f->palette_used[i]=0;}
  memo_count=0;
@@ -144,6 +144,11 @@ int native_object_reserve_exact_palette(struct NativeObjectFrame*f,const uint16_
  * declaring physical OBJ VRAM exhausted. Keep all pixels and OAM entries. */
 static int equal_pixels(const uint8_t*a,const uint8_t*b,unsigned bytes){
  if(a==b)return 1;
+ /* perf: word compare when both are word aligned (same result). */
+ if(!(((uintptr_t)a|(uintptr_t)b|bytes)&3u)){
+  const uint32_t*x=(const uint32_t*)a,*y=(const uint32_t*)b;
+  for(unsigned i=0;i<bytes/4;i++)if(x[i]!=y[i])return 0;return 1;
+ }
  for(unsigned i=0;i<bytes;i++)if(a[i]!=b[i])return 0;return 1;
 }
 /* A smaller texture may be an exact, tile-aligned substring of another.
@@ -155,31 +160,96 @@ static int contained_tiles(const struct NativeObjectUpload*u,const uint8_t*p,uns
  if(at>=start&&at-start<=(u->count-count)*32u&&!((at-start)&31u))return (int)((at-start)/32u);
  /* Keep the original whole-texture byte deduplication. Searching every
   * possible content substring costs seconds on ARM7 in a crowded frame. */
- return count==u->count&&equal_pixels(u->pixels,p,count*32)?0:-1;
+ if(count!=u->count)return -1;
+ /* perf: sampled-word reject (same result) before the full compare. */
+ if(u->pixels!=p&&!(((uintptr_t)u->pixels|(uintptr_t)p)&3u)){
+  const uint32_t*x=(const uint32_t*)u->pixels,*y=(const uint32_t*)p;unsigned n=count*8;
+  if(x[n/2]!=y[n/2]||x[n-1]!=y[n-1]||x[0]!=y[0])return -1;
+ }
+ return equal_pixels(u->pixels,p,count*32)?0:-1;
+}
+/* perf: content fingerprint of a texture (3 sampled words). Equal bytes give
+ * equal fingerprints, so a mismatch proves two textures differ. */
+static unsigned texture_print(const uint8_t*p,unsigned count){
+ unsigned bytes=count*32,o[3]={(bytes/4)&~3u,(bytes/2)&~3u,bytes-4},h=count;
+ for(unsigned k=0;k<3;k++){const uint8_t*q=p+o[k];uint32_t w=((uintptr_t)q&3u)?(uint32_t)q[0]|(uint32_t)q[1]<<8|(uint32_t)q[2]<<16|(uint32_t)q[3]<<24:*(const uint32_t*)q;h=(h<<5|h>>27)^w;}
+ return (h^h>>16)&65535u;
 }
 static __attribute__((noinline)) int compact_tiles(struct NativeObjectFrame*f){
  uint16_t old_tile[128],old_count[128],new_tile[128];
+ /* perf: interval starts in pre-sort order (increasing when uploads were
+  * appended/compacted normally) and each one's position after the sort. */
+ uint16_t start[128];uint8_t perm[128],pos[128];
  unsigned before=f->upload_count,count=0,tiles=0,old_total=f->tile_count;
+ /* perf: compaction depends only on the upload set. Uploads are only ever
+  * appended between compactions, so an unchanged count means the same,
+  * already compacted set: nothing to reclaim. Pairs that were both present
+  * at the last compaction are known distinct and never contained in one
+  * another, so only pairs involving a newer upload need comparing. */
+ unsigned clean=f->compact_clean;
+ if(clean>before)clean=0;
+ if(before==clean)return 0;
+ /* The upload hash is rebuilt below; until then its storage holds the
+  * kept entries' fingerprints [0,128) and clean flags [128,256). */
+ uint16_t*kept_print=f->scratch.uploads,*kept_clean=f->scratch.uploads+128;
+ int ordered=1;unsigned largest=0;
+ for(unsigned i=0;i<before;i++){unsigned c=f->uploads[i].count;start[i]=f->uploads[i].tile;if(c>largest)largest=c;if(i&&start[i]<start[i-1]+f->uploads[i-1].count)ordered=0;}
  /* Largest first so smaller exact subtextures can reuse their storage. */
- for(unsigned i=1;i<before;i++){
-  struct NativeObjectUpload u=f->uploads[i];unsigned j=i;
-  while(j&&f->uploads[j-1].count<u.count){f->uploads[j]=f->uploads[j-1];j--;}
-  f->uploads[j]=u;
+ if(largest<128){
+  /* perf: stable counting sort (same order as the insertion sort), then
+   * one in-place permutation of the 8-byte entries. */
+  uint8_t bucket[128];for(unsigned c=0;c<=largest;c++)bucket[c]=0;
+  for(unsigned i=0;i<before;i++)bucket[f->uploads[i].count]++;
+  unsigned at=0;for(unsigned c=largest+1;c-->0;){unsigned n=bucket[c];bucket[c]=(uint8_t)at;at+=n;}
+  for(unsigned i=0;i<before;i++)perm[bucket[f->uploads[i].count]++]=(uint8_t)i;
+  uint32_t done[4]={0,0,0,0};
+  for(unsigned s=0;s<before;s++){
+   if(done[s>>5]&(1u<<(s&31)))continue;
+   struct NativeObjectUpload first=f->uploads[s];unsigned i=s;
+   for(;;){done[i>>5]|=1u<<(i&31);unsigned j=perm[i];if(j==s){f->uploads[i]=first;break;}f->uploads[i]=f->uploads[j];i=j;}
+  }
+ }else{
+  for(unsigned i=0;i<before;i++)perm[i]=(uint8_t)i;
+  for(unsigned i=1;i<before;i++){
+   struct NativeObjectUpload u=f->uploads[i];uint8_t pi=perm[i];unsigned j=i;
+   while(j&&f->uploads[j-1].count<u.count){f->uploads[j]=f->uploads[j-1];perm[j]=perm[j-1];j--;}
+   f->uploads[j]=u;perm[j]=pi;
+  }
  }
+ for(unsigned i=0;i<before;i++)pos[perm[i]]=(uint8_t)i;
  for(unsigned i=0;i<before;i++){
   struct NativeObjectUpload value=f->uploads[i];old_tile[i]=value.tile;old_count[i]=value.count;
-  unsigned j;int offset=-1;
-  for(j=0;j<count;j++){offset=contained_tiles(&f->uploads[j],value.pixels,value.count);if(offset>=0)break;}
-  if(j==count){value.tile=tiles;tiles+=value.count;f->uploads[count++]=value;offset=0;}
+  unsigned j;int offset=-1;uint8_t is_clean=perm[i]<clean;unsigned print=texture_print(value.pixels,value.count);
+  for(j=0;j<count;j++){
+   if(is_clean&&kept_clean[j])continue;
+   /* perf: same test as contained_tiles, with a first-word reject before
+    * the whole-texture compare. */
+   const struct NativeObjectUpload*u=&f->uploads[j];
+   if(value.count>u->count)continue;
+   uintptr_t st=(uintptr_t)u->pixels,at=(uintptr_t)value.pixels;
+   if(at>=st&&at-st<=(u->count-value.count)*32u&&!((at-st)&31u)){offset=(int)((at-st)/32u);break;}
+   if(value.count!=u->count)continue;
+   if(kept_print[j]!=print)continue;
+   if(u->pixels!=value.pixels&&!(((st|at)&3u))&&*(const uint32_t*)st!=*(const uint32_t*)at)continue;
+   if(equal_pixels(u->pixels,value.pixels,value.count*32)){offset=0;break;}
+  }
+  if(j==count){value.tile=tiles;tiles+=value.count;kept_clean[count]=is_clean;kept_print[count]=(uint16_t)print;f->uploads[count++]=value;offset=0;}
   new_tile[i]=f->uploads[j].tile+(unsigned)offset;
  }
  for(unsigned i=0;i<f->count;i++){
   unsigned tile=f->objects[i].attr2&1023;
+  if(ordered){
+   /* Disjoint increasing intervals: binary search for the last start <= tile. */
+   unsigned lo=0,hi=before;
+   while(lo<hi){unsigned mid=(lo+hi)/2;if(start[mid]<=tile)lo=mid+1;else hi=mid;}
+   if(lo){unsigned j=pos[lo-1];if(tile<old_tile[j]+old_count[j])f->objects[i].attr2=(f->objects[i].attr2&~1023u)|(new_tile[j]+tile-old_tile[j]);}
+   continue;
+  }
   for(unsigned j=0;j<before;j++)if(tile>=old_tile[j]&&tile<old_tile[j]+old_count[j]){
    f->objects[i].attr2=(f->objects[i].attr2&~1023u)|(new_tile[j]+tile-old_tile[j]);break;
   }
  }
- f->upload_count=count;f->tile_count=tiles;f->tile_compactions++;
+ f->upload_count=count;f->tile_count=tiles;f->tile_compactions++;f->compact_clean=(uint8_t)count;
  for(unsigned i=0;i<256;i++)f->scratch.uploads[i]=0;
  for(unsigned i=0;i<count;i++){
   const struct NativeObjectUpload*u=&f->uploads[i];uintptr_t key=(uintptr_t)u->pixels;unsigned slot=((key>>5)^(key>>13)^u->count)&255;

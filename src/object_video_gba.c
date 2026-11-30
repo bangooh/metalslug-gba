@@ -13,7 +13,9 @@ static uint16_t physical_tile[1024];
 static const struct NativeObjectFrame*previous_owner;
 static int immutable(const void*p){uintptr_t a=(uintptr_t)p;return a>=0x08000000u&&a<0x0a000000u;}
 static unsigned home(const struct NativeObjectUpload*u){unsigned key=(uintptr_t)u->pixels;return ((key>>5)^(key>>13)^u->count)&31;}
-static int find(const struct NativeObjectUpload*u,unsigned generation){
+#define RESIDENT_HOT __attribute__((section(".iwram.object_residency"),noinline,long_call))
+/* perf: hot residency helpers run as ARM from IWRAM, not ARM from ROM. */
+static RESIDENT_HOT int find(const struct NativeObjectUpload*u,unsigned generation){
  int rom=immutable(u->pixels);if(!rom&&!generation)return -1;
  unsigned base=home(u)*4;
  for(unsigned j=base;j<base+4;j++)if(previous[j].pixels==u->pixels&&previous[j].count==u->count&&(rom||previous_generation[j]==generation))return (int)j;
@@ -24,7 +26,7 @@ void native_object_resident_reset(void){
  for(unsigned i=0;i<1024;i++)tile_owner[i]=0;
  previous_victim=0;previous_owner=0;
 }
-static int available(const uint32_t used[32],unsigned start,unsigned count){
+static RESIDENT_HOT int available(const uint32_t used[32],unsigned start,unsigned count){
  while(count){unsigned at=start&31,n=32-at;if(n>count)n=count;uint32_t mask=n==32?0xffffffffu:((1u<<n)-1)<<at;if(used[start>>5]&mask)return 0;start+=n;count-=n;}return 1;
 }
 /* Lowest aligned free extent, searched a word at a time. */
@@ -35,7 +37,8 @@ static unsigned first_free(const uint32_t used[32],unsigned count,unsigned budge
   for(unsigned word=0;word*32+count<=budget;word++){
    uint32_t occupied=used[word];for(unsigned shift=1;shift<count;shift*=2)occupied|=occupied>>shift;
    uint32_t candidates=~occupied&masks[log];
-   if(candidates){unsigned at=word*32+__builtin_ctz(candidates);return at+count<=budget?at:budget;}
+   if(candidates){static const uint8_t debruijn[32]={0,1,28,2,29,14,24,3,30,22,20,15,25,17,4,8,31,27,13,23,21,19,16,7,26,12,18,6,11,5,10,9};
+    unsigned at=word*32+debruijn[((candidates&-candidates)*0x077CB531u)>>27];return at+count<=budget?at:budget;}
   }
   return budget;
  }
@@ -61,7 +64,7 @@ static void record(const struct NativeObjectUpload*u,unsigned generation){
  if(id==base+4){id=base+(previous_victim++&3);remove_entry(id);}
  previous[id]=*u;previous_generation[id]=generation;memset(tile_owner+u->tile,id+1,u->count);
 }
-static __attribute__((noinline)) int pin_mutable(const struct NativeObjectFrame*f,uint32_t used[32],uint16_t positions[128]){for(unsigned i=0;i<f->upload_count;i++){const struct NativeObjectUpload*u=&f->uploads[i];positions[i]=65535;if(!immutable(u->pixels)){if(u->tile+u->count>f->tile_budget||!available(used,u->tile,u->count))return 0;int found=find(u,f->mutable_generation);positions[i]=u->tile|((found>=0&&previous[found].tile==u->tile)?0x8000:0);reserve(used,u->tile,u->count);}}return 1;}
+static RESIDENT_HOT int pin_mutable(const struct NativeObjectFrame*f,uint32_t used[32],uint16_t positions[128]){for(unsigned i=0;i<f->upload_count;i++){const struct NativeObjectUpload*u=&f->uploads[i];positions[i]=65535;if(!immutable(u->pixels)){if(u->tile+u->count>f->tile_budget||!available(used,u->tile,u->count))return 0;int found=find(u,f->mutable_generation);positions[i]=u->tile|((found>=0&&previous[found].tile==u->tile)?0x8000:0);reserve(used,u->tile,u->count);}}return 1;}
 __attribute__((section(".iwram.object_residency"),noinline,long_call)) int native_object_resident_stage(struct NativeObjectFrame*f){
  if(!f||f->fault||!f->ready)return 0;
  if(previous_owner!=f){native_object_resident_reset();previous_owner=f;}
@@ -98,7 +101,7 @@ __attribute__((section(".iwram.object_residency"),noinline,long_call)) int nativ
  for(unsigned i=0;i<f->upload_count;i++)if(pending[i]){upload_dirty[i>>5]|=1u<<(i&31);record(&f->uploads[i],f->mutable_generation);}
  return 1;
 }
-static void copy16(const void*source,uintptr_t destination,unsigned count){
+static RESIDENT_HOT void copy16(const void*source,uintptr_t destination,unsigned count){
  /* DMA count0 means65536, not an empty transfer (blank drawings are valid). */
  if(!count)return;
  if(count<=16){const uint16_t*s=source;volatile uint16_t*d=(volatile uint16_t*)destination;for(unsigned i=0;i<count;i++)d[i]=s[i];return;}
@@ -122,7 +125,7 @@ unsigned native_object_prestage(struct NativeObjectFrame*f,uintptr_t scratch,uns
  }
  return used;
 }
-int native_object_commit(struct NativeObjectFrame*f){
+RESIDENT_HOT int native_object_commit(struct NativeObjectFrame*f){
  if(!f||f->fault||!f->ready)return 0;
  volatile uint16_t*display=(volatile uint16_t*)0x04000000;
  volatile uint16_t*status=(volatile uint16_t*)0x04000004;

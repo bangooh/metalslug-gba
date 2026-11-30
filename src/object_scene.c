@@ -135,9 +135,11 @@ static inline __attribute__((always_inline)) int draw_body(void*ctx,struct Anima
  unsigned parts=count/(pose.reflection?2:1);
  int cached=!pose.reflection&&parts<=NATIVE_PART_CACHE_LIMIT-first;
  if(!cached)s->part_count=first;
- *d=(struct NativeObjectDraw){.drawing=drawing,.source_drawing=a->drawing,.last_draw_cursor=a->last_draw_cursor,
-  .drawing_flags=a->drawing_flags,.part_first=cached?first:255,.part_count=cached?parts:0,.cosmetic=e->cosmetic,.pose=pose,
-  .forced_pool=forced,.approved_frame=65535};
+ /* perf: field stores instead of a zeroed compound literal (memset+copy of
+  * the whole draw); palette is written completely by native_palette_capture. */
+ d->drawing=drawing;d->source_drawing=a->drawing;d->last_draw_cursor=a->last_draw_cursor;
+ d->drawing_flags=a->drawing_flags;d->part_first=cached?first:255;d->part_count=cached?parts:0;d->cosmetic=e->cosmetic;d->pose=pose;
+ d->player_owner=0;d->approved_frame=65535;d->forced_pool=forced;d->player_layer=0;d->approved_skip=0;d->palette_protected=0;
  /* Preserve water reflection; reflected actors use the complete source visitor. */
  /* Layer 3 stores a signed presentation offset in the existing player
   * union fields, avoiding any growth of the 210-entry capture buffer. */
@@ -188,6 +190,27 @@ static int emit(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
  if(admitted<0)return fail(c->scene,NOS_QUEUE);if(!admitted)return 1;
  if(c->draw->approved_skip||(c->skip_cosmetics&c->draw->cosmetic))return 1;
  struct NativeObjectPlacement place=*p;
+#ifndef NATIVE_SCREEN_ROUNDING
+ /* World-locked 75% rounding (missions). Source sprite positions are screen
+  * coordinates (world - ground scroll). floor(3*screen/4) rounds them
+  * independently of the ground BG, which scrolls by ceil(3*scroll/4), so a
+  * world-fixed sprite drifted 1px against the background in 3 of every 4
+  * scroll phases. Round in world space, then subtract the BG's own scroll:
+  * sprites then step together with the ground layer. */
+ if(m1_overlay_kind==1&&c->scene->world->scene_runtime){
+  const struct SceneMapPlane*g=&c->scene->world->scene_runtime->maps.planes[0];
+  int gx=(int16_t)(g->x>>16),gy=(int16_t)(g->y>>16);
+  /* floor(3(x+g)/4) - ceil(3g/4); ceil(3g/4) == -floor(-3g/4). */
+  int sx=native_scale75(place.x+gx)+native_scale75(-gx);
+  int sy=native_scale75(place.y+gy)+native_scale75(-gy);
+  if(c->draw->player_layer==3)sx+=(int16_t)c->draw->player_owner;
+  /* Invert floor(3*x/4) exactly (object_video applies native_screen_*).
+   * Division by 3 as a reciprocal multiply (exact for |n|<98302; Thumb has
+   * no divide instruction and this runs for every emitted part). */
+  int n=sx*4;place.x=n>=0?(int)(((unsigned)n+2u)*43691u>>17):-(int)(((unsigned)-n)*43691u>>17);
+  n=sy*4;place.y=n>=0?(int)(((unsigned)n+2u)*43691u>>17):-(int)(((unsigned)-n)*43691u>>17);
+ }else
+#endif
  if(c->draw->player_layer==3){
   int pixel=native_screen_x(place.x)+(int16_t)c->draw->player_owner;
   /* Invert floor(3*x/4) exactly, including negative screen coordinates. */

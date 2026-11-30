@@ -129,7 +129,18 @@ int native_video_prepare(void*ctx,struct NativePlayWorld*w){
  if(v->bg4_replanned)m1_runtime_prestage_background(v);
  bg_transfer=v->bg4_replanned?m1_runtime_heavy_transfer_bytes(v):0;
 objects:
- for(unsigned attempt=0;attempt<5;attempt++){
+ /* perf: object pressure comes in runs (M6 collapses, airship bursts).
+  * Start at the tier that succeeded last frame instead of rebuilding the
+  * whole object list one to two extra times; every other frame probe one
+  * tier lower so full detail returns within two frames once it fits again.
+  * Every tier keeps all simulation updates and source strip accounting;
+  * only cosmetic detail differs, exactly as the retry path already does. */
+ unsigned first=v->object_tier;
+ if(first){v->object_probe^=1;if(v->object_probe)first--;}
+#ifdef NO_STICKY_TIER
+ first=0;
+#endif
+ for(unsigned attempt=first;attempt<5;attempt++){
   native_object_begin(&v->objects.frame,v->objects.config.tile_budget);
   v->objects.frame.dense_layout=attempt>=2?(attempt>=3?3:1):0;
   /* Retain the same existing scenery approximation budget when HUD is omitted. */
@@ -153,7 +164,7 @@ objects:
     unsigned draw=0;while(draw<v->objects.count&&!v->objects.draws[draw].cosmetic)draw++;
     pressure=draw<v->objects.count&&native_object_scanline_overflow(&v->objects.frame,1210);
    }
-   if(!pressure)break;
+   if(!pressure){v->object_tier=(uint8_t)(attempt>2?2:attempt);break;}
    v->objects.frame.fault=NOBJ_CAPACITY;v->objects.fault=NOS_HARDWARE;
   }
   unsigned fault=v->objects.frame.fault;

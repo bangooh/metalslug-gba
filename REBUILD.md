@@ -19,7 +19,7 @@ python3 build_rom.py --rom /path/to/mslug.zip --bios /path/to/neogeo.zip \
 ```
 
 After dependencies are installed, conversion and compilation need no network.
-Output: `dist/metal-slug-gba-native-v0.9.0.gba`.
+Output: `dist/metal-slug-gba-native-v0.9.1.gba`.
 Build report: `generated/native-build.json`.
 Allow several GB of disk space and several minutes.
 

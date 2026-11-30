@@ -70,7 +70,10 @@ static int ammunition(struct NativePlayWorld*w,unsigned slot){
  return 1;
 }
 static int score(struct NativePlayWorld*w,unsigned slot){
- unsigned value=w->items.scores[slot]%10000000;uint8_t digits[7];for(unsigned i=7;i;i--){digits[i-1]=value%10;value/=10;}
+ /* perf: same digits without seven libgcc divisions per player per tick. */
+ static const uint32_t power[7]={1000000,100000,10000,1000,100,10,1};
+ unsigned value=w->items.scores[slot];while(value>=100000000u)value-=100000000u;while(value>=10000000u)value-=10000000u;
+ uint8_t digits[7];for(unsigned i=0;i<7;i++){unsigned d=0;while(value>=power[i]){value-=power[i];d++;}digits[i]=(uint8_t)d;}
  unsigned seen=0;uint16_t at=slot?0x3c3:0x63;
  for(unsigned i=0;i<7;i++){seen|=digits[i];if(!cell(w,at+32*i,0x2300|((seen||i==6)?0x30+digits[i]:0x20)))return 0;}return 1;
 }

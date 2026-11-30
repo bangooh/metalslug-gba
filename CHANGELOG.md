@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.1
+
+- Performance: rewritten audio mixer common path; ARM hot code moved out of ROM
+  (IWRAM/Thumb); source-tracked incremental background plan; incremental sprite
+  tile compaction; sticky object retry tier (M6 boss sail collapse runs about
+  60% faster in game progress). Simulation is unchanged in deterministic A/B runs.
+- Fix: world-locked 75% sprite rounding, so world-fixed objects no longer drift
+  1 px against the ground.
+- Fix: layers that scroll at the ground's rate are placed by their whole
+  source-pixel offset from the ground (M2 boss waterfall shake, 1 px backdrop
+  column beside the M1 boss).
+- Controls: A jumps and B fires (R grenade unchanged). HOW TO PLAY, tutorial
+  captions and tutorial button lights follow the new layout.
+- Title screen shows "V 0.9.1" in the lower-left corner.
+- Optional `-DNATIVE_WAITCNT=0x431B` (WS0 2/1) build for carts and emulators
+  that support it; the default keeps the original 0x4317.
+- Link play requires both consoles to run the same 0.9.1 build. No hardware
+  test was performed for this release.
+
 ## 0.9.0
 
 ### Standalone build restoration
