@@ -20,6 +20,13 @@ static int text(struct NativePlayWorld*w,struct NativeEntity*e){
   if(r->duration==65535)return 1;
   if(r->animation!=65535){animation_begin(&q->actor.animation,r->animation);q->actor.movement_flags|=32;}
   unsigned code=r->code,cell=q->frontend.cell;
+  /* 0.9.1 button swap: "Button A"/"Button B" name the GBA button that now
+   * performs that action ("Buttons A + B" needs both and is unchanged). */
+  if((code=='A'||code=='B')&&q->frontend.index>=8){
+   static const char button[]="Button ";const struct FrontendText*p=r-7;unsigned k=0;
+   while(k<7&&p[k].code==(uint8_t)button[k])k++;
+   if(k==7&&(q->frontend.index>=s->count||r[1].code!='+'))code=code=='A'?'B':'A';
+  }
   if(code==1){if(!result_rect(k,0x85,0x2320,32,8,0))return 0;wide_glyphs=1;}
   else if(code==13)q->frontend.cell=wide_glyphs?0xaa:((cell&0xf)+0xa2);
   else if(code==2){if(!drop(w,e))return 0;wide_glyphs=1;}
@@ -49,11 +56,12 @@ int frontend_tutorial_init(struct NativePlayWorld*w,struct NativeEntity*root){
  struct PlayerBodyState*p=w->weapons.players[0];p->actor.display_flags&=~16;p->actor.hit.flags|=64;
  struct NativeEntity*e=frontend_allocate(k,entity_ref(root),FR_DIRECTION,64,299,0xb1,0xe000,FRA_DIRECTION);if(!e)return 0;e->payload.enemy.actor.display_flags|=64;
  static const uint16_t palettes[]={0xae,0xaf,0xb0,0xb2};
- /* Keep action/palette identities A=fire/red, B=jump/yellow,
-  * R=grenade/green, L=unused/blue; display them left-to-right B,A,L,R. */
+ /* Button sprites stay A=red, B=yellow, R=green, L=blue, shown left-to-right
+  * B,A,L,R. 0.9.1: GBA B fires and A jumps, so the A sprite now lights on
+  * the source jump input and the B sprite on the source fire input. */
  for(unsigned i=0;i<4;i++){
-  unsigned x=112+48*(i^1u);
-  e=frontend_allocate(k,entity_ref(root),FR_BUTTON,x,299,palettes[i],0xe000,FRA_BUTTON);if(!e)return 0;e->payload.enemy.actor.display_flags|=64;e->payload.enemy.frontend.mask=16u<<i;
+  unsigned x=112+48*(i^1u),action=i<2?i^1u:i;
+  e=frontend_allocate(k,entity_ref(root),FR_BUTTON,x,299,palettes[i],0xe000,FRA_BUTTON);if(!e)return 0;e->payload.enemy.actor.display_flags|=64;e->payload.enemy.frontend.mask=16u<<action;
   struct NativeEntity*lit=frontend_allocate(k,entity_ref(e),FR_LIT,x,299,palettes[i],0xe000,FRA_LIT1+i);if(!lit)return 0;lit->payload.enemy.actor.display_flags|=64;
  }
  /* L is now the third button: move its 24px FIX cross left by36px. */

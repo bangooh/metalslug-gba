@@ -20,6 +20,7 @@ struct NativeVideo {
  int32_t result_x,result_y;int16_t result_pa,result_pd;
  uint8_t result_mode,result_loaded,result_visible;
  uint8_t flash_pending,flash_active;
+ uint8_t object_tier,object_probe; /* perf: sticky object retry tier (former tail padding). */
 };
 int native_video_attach(struct NativeVideo*,struct NativePlayWorld*);
 int native_video_prepare(void*,struct NativePlayWorld*);

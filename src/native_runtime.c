@@ -4,7 +4,7 @@ static int fail(struct NativeRuntime*r){r->fault=1;return 0;}
 uint8_t native_gba_player_buttons(uint16_t keys){
  return ((keys&(1u<<6))?PB_UP:0)|((keys&(1u<<7))?PB_DOWN:0)|
   ((keys&(1u<<5))?PB_LEFT:0)|((keys&(1u<<4))?PB_RIGHT:0)|
-  ((keys&1)?PB_FIRE:0)|((keys&2)?PB_JUMP:0)|((keys&(1u<<8))?PB_GRENADE:0);
+  ((keys&2)?PB_FIRE:0)|((keys&1)?PB_JUMP:0)|((keys&(1u<<8))?PB_GRENADE:0);
 }
 /* Hardware access only: callers must not invoke this in a host process. */
 uint16_t native_gba_read_keys(void){return (uint16_t)(~*(volatile uint16_t*)0x04000130u)&0x3ff;}
@@ -35,7 +35,11 @@ enum NativeFrameResult native_runtime_pump(struct NativeRuntime*r,const uint16_t
  /* Overlap (local play only): start the next simulation tick without
   * waiting for the pending transfer. A frame hold still blocks it, as the
   * source pauses simulation there. Link play keeps the strict order. */
+#ifdef BENCH_STRICT
+ int overlap=0;
+#else
  int overlap=!r->link&&r->half_rate&&!r->session->frame_hold;
+#endif
  if((!r->ready&&!overlap)||(r->half_rate&&r->vblanks<=1))return NATIVE_FRAME_WAIT;
  r->vblanks=0;
  if(r->services.before_simulate)r->services.before_simulate();

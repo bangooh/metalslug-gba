@@ -1,4 +1,4 @@
-# Metal Slug GBA 0.9.0 — local ROM builder
+# Metal Slug GBA 0.9.1 — local ROM builder
 
 [![Metal Slug GBA showcase — watch on YouTube](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
@@ -72,7 +72,7 @@ The builder checks the original input hashes before conversion. Required ZIP mem
 
 After installing dependencies, conversion and compilation run without network downloads. Allow several GB of disk space and several minutes. `.work/input` stages your local ROM members and the bundled decoders; it is not an external checkout.
 
-Output: `dist/metal-slug-gba-native-v0.9.0.gba`
+Output: `dist/metal-slug-gba-native-v0.9.1.gba`
 
 ## Verification
 

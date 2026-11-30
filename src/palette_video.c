@@ -1,3 +1,4 @@
+#include "fast_bits.h"
 #include "palette_video.h"
 #include "play_world.h"
 #include "drawing.h"
@@ -130,7 +131,7 @@ int native_palette_frame(void*ctx,const struct ScenePaletteFade*f){
  for(unsigned word=0;word<8;word++){
   uint32_t allowed=word<6?0xffffffffu:word==6?15u:0x80000000u;
   uint32_t bits=changed?allowed:p->fixed_pending[word]&allowed;
-  while(bits){unsigned bit=__builtin_ctz(bits),i=word*32+bit;bits&=bits-1;
+  while(bits){unsigned bit=fast_ctz(bits),i=word*32+bit;bits&=bits-1;
    struct NativePaletteState*s=&p->slots[i];unsigned source=s->source,progress=s->progress,flags=s->flags;
    fixed_step(p,i,f,changed);
    /* Timer-only ticks retain the same interpolated RGB. Clears and blend
@@ -139,7 +140,7 @@ int native_palette_frame(void*ctx,const struct ScenePaletteFade*f){
    if(!s->valid||(s->flags&128)||!(s->flags&(1|2|64)))p->fixed_pending[word]&=~(1u<<bit);
   }
   bits=p->actor_live[word];if(!word)bits&=~1u;
-  while(bits){unsigned bit=__builtin_ctz(bits),i=word*32+bit;bits&=bits-1;
+  while(bits){unsigned bit=fast_ctz(bits),i=word*32+bit;bits&=bits-1;
    struct NativePaletteState*s=&p->actors[i];
    if(!s->valid){p->actor_live[word]&=~(1u<<bit);continue;}
    struct NativeEntity*e=entity_get(&p->world->entities,(struct EntityRef){i,s->generation});
@@ -212,7 +213,7 @@ int native_palette_capture(struct NativePaletteWorld*p,struct EntityRef owner,ui
  }
  /* One immutable snapshot. Avoid zeroing it, copying RGB into it, and then
   * overwriting that RGB with a second complete state copy for every DRAW. */
- *c=(struct NativePaletteCapture){.state=*state,.owner=owner,.slot=fixed_slot,.fixed=fixed_slot!=65535};return 1;
+ c->state=*state;c->owner=owner;c->slot=(uint16_t)fixed_slot;c->fixed=fixed_slot!=65535;return 1;
 }
 int native_palette_resolve_capture(struct NativePaletteWorld*p,struct NativePaletteCapture*c){
  if(!p||p->fault||!c||!c->state.valid)return 0;

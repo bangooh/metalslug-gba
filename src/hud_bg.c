@@ -1,3 +1,4 @@
+#include "fast_bits.h"
 #include "hud_bg.h"
 #include "video_palette.h"
 #include "dirty_span.h"
@@ -114,7 +115,7 @@ static __attribute__((noinline)) int update_palette(struct NativeHudFrame*h,cons
   const uint16_t*colors=native_palette_slot(p,slot);if(!colors)return 0;
   for(unsigned c=1;c<16;c++)if(h->source_used[slot]&(1u<<c)){
    unsigned color=colors[c];
-   for(unsigned half=0;half<2;half++){uint32_t bits=h->source_targets[slot][c][half];while(bits){unsigned bit=__builtin_ctz(bits),target=half*32+bit,b=target>>4,i=target&15;bits&=bits-1;if((seen[b]&(1u<<i))&&next[b][i]!=color)return 0;seen[b]|=1u<<i;next[b][i]=color;}}
+   for(unsigned half=0;half<2;half++){uint32_t bits=h->source_targets[slot][c][half];while(bits){unsigned bit=fast_ctz(bits),target=half*32+bit,b=target>>4,i=target&15;bits&=bits-1;if((seen[b]&(1u<<i))&&next[b][i]!=color)return 0;seen[b]|=1u<<i;next[b][i]=color;}}
   }
  }
  for(unsigned b=0;b<4;b++)for(unsigned i=0;i<16;i++)h->palettes[b][i]=next[b][i];
@@ -152,12 +153,12 @@ __attribute__((noinline)) int native_hud_prepare_limit(struct NativeHudFrame*h,c
  h->palette_revision=p->fixed_revision;
  if(full)reset_tiles(h);else for(unsigned y=0;y<20;y++)h->rows[y]=0;
  if(full||h->revision!=v->fixed_revision){
-  if(!full)for(unsigned x=0;x<40;x++){uint32_t bits=v->fixed_dirty[x]&0x3ffffffcu;while(bits){unsigned y=__builtin_ctz(bits);bits&=bits-1;changed(h,x,y,tutorial);}}
+  if(!full)for(unsigned x=0;x<40;x++){uint32_t bits=v->fixed_dirty[x]&0x3ffffffcu;while(bits){unsigned y=fast_ctz(bits);bits&=bits-1;changed(h,x,y,tutorial);}}
   h->revision=v->fixed_revision;
  }
  for(unsigned attempt=0;attempt<2;attempt++){
   int ok=1;
-  for(unsigned y=0;y<20&&ok;y++){unsigned source_y=tutorial&&y>=2&&y<=7?(y==7?2:y+1):y;uint32_t bits=h->rows[y];while(bits){unsigned x=__builtin_ctz(bits);bits&=bits-1;if(!render_cell(h,v,p,x,y,source_y)){ok=0;break;}}}
+  for(unsigned y=0;y<20&&ok;y++){unsigned source_y=tutorial&&y>=2&&y<=7?(y==7?2:y+1):y;uint32_t bits=h->rows[y];while(bits){unsigned x=fast_ctz(bits);bits&=bits-1;if(!render_cell(h,v,p,x,y,source_y)){ok=0;break;}}}
   if(ok)return finish_prepare(h,full);
   if(attempt==0)reset_tiles(h);
  }
@@ -177,7 +178,7 @@ void native_hud_commit(struct NativeHudFrame*h){
  while((count=native_dirty_span(h->dirty,h->tile_span,&at,&first)))transfer(h->pixels[first],base+first*32,count*8);
  for(unsigned word=0;word<NATIVE_HUD_DIRTY_WORDS;word++)h->dirty[word]=0;
  if(h->map_dirty){
-  for(unsigned row=0;row<20;row++)if(h->rows[row]){unsigned first=__builtin_ctz(h->rows[row])&~1u,end=(32-__builtin_clz(h->rows[row])+1)&~1u;transfer(h->map+row*32+first,0x0600f800+(row*32+first)*2,(end-first)/2);}
+  for(unsigned row=0;row<20;row++)if(h->rows[row]){unsigned first=fast_ctz(h->rows[row])&~1u,end=(32-__builtin_clz(h->rows[row])+1)&~1u;transfer(h->map+row*32+first,0x0600f800+(row*32+first)*2,(end-first)/2);}
   h->map_dirty=0;
  }
  for(unsigned bank=0;bank<4;bank++)if(h->palette_dirty&(1u<<bank))transfer(h->palettes[bank],0x05000180u+bank*32,8);

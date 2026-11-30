@@ -293,7 +293,10 @@ static void neogeo_boot(void){
 }
 
 int main(void){
- R16(0x04000204)=0x4317; /* ROM wait states and prefetch, same as legacy GBA entry. */
+ #ifndef NATIVE_WAITCNT
+#define NATIVE_WAITCNT 0x4317
+#endif
+ R16(0x04000204)=NATIVE_WAITCNT; /* ROM wait states and prefetch (0x4317: WS0 3/1). */
  R16(0x04000000)=128;native_irq_install();native_irq_set(0,vblank,0);R16(0x04000004)=8;R16(0x04000202)=1;R16(0x04000200)|=1;
  for(unsigned i=0;i<10;i++)rankings[i]=result_defaults[i];
  if(!native_audio_gba_init(&audio)){show(NFRONT_ERROR,1);for(;;){}}
