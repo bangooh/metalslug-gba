@@ -8,17 +8,18 @@ int result_rect(struct WeaponWorld*w,uint16_t at,uint16_t tile,unsigned width,un
 }
 int main(void){
  static struct NativePlayWorld w;struct NativeSession s={.state=SESSION_PLAY};w.session=&s;
- w.results.live_active[0]=w.results.live_active[1]=1;w.video.hud_bottom_row=30;
+ w.results.live_active[0]=w.results.live_active[1]=1;w.video.hud_bottom_row=28;
  s.auto_fire[0].enabled=1;assert(native_session_autofire_hud(&w));
- const char*label="Auto fire ";for(unsigned i=0;i<10;i++)assert(cells[0x7e + 32*i]==(0x2300|(unsigned)label[i]));
- unsigned n=writes;assert(native_session_autofire_hud(&w));assert(writes==n);
+ const char*label="Auto fire ";for(unsigned i=0;i<10;i++)assert(cells[0x7c + 32*i]==(0x2300|(unsigned)label[i]));
+ unsigned n=writes;assert(native_session_autofire_hud(&w));assert(writes==n+10);
+ cells[0x7c]=0x2320;assert(native_session_autofire_hud(&w));assert(cells[0x7c]==0x2341);
  s.auto_fire[1].enabled=1;assert(native_session_autofire_hud(&w));
- for(unsigned i=0;i<10;i++)assert(cells[0x37e + 32*i]==(0x2300|(unsigned)label[i]));
+ for(unsigned i=0;i<10;i++)assert(cells[0x37c + 32*i]==(0x2300|(unsigned)label[i]));
  s.auto_fire[0].enabled=0;assert(native_session_autofire_hud(&w));
- for(unsigned i=0;i<10;i++)assert(cells[0x7e + 32*i]==0x2320);
- s.auto_fire_hud=255;assert(native_session_autofire_hud(&w));assert(cells[0x37e]==0x2341);
- w.results.live_active[1]=0;assert(native_session_autofire_hud(&w));assert(cells[0x37e]==0x2320);
- w.results.live_active[1]=1;assert(native_session_autofire_hud(&w));assert(cells[0x37e]==0x2341);
- s.state=SESSION_ENDING;assert(native_session_autofire_hud(&w));assert(cells[0x37e]==0x2320);
+ for(unsigned i=0;i<10;i++)assert(cells[0x7c + 32*i]==0x2320);
+ s.auto_fire_hud=255;assert(native_session_autofire_hud(&w));assert(cells[0x37c]==0x2341);
+ w.results.live_active[1]=0;assert(native_session_autofire_hud(&w));assert(cells[0x37c]==0x2320);
+ w.results.live_active[1]=1;assert(native_session_autofire_hud(&w));assert(cells[0x37c]==0x2341);
+ s.state=SESSION_ENDING;assert(native_session_autofire_hud(&w));assert(cells[0x37c]==0x2320);
  puts("HUD text/position/clear/dirty/2P/scene checks passed");
 }

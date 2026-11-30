@@ -48,12 +48,13 @@ int session_pause(struct NativePlayWorld*w,uint8_t edge){
 }
 
 /* Reuse the former credit cells and their existing GBA bottom-row mapping.
- * Redraw only on changes, including scene/global HUD rebuilds. */
+ * Restore active labels after scene text writes; identical tile writes are
+ * filtered by the video backend without rebuilding the glyph cache. */
 int native_session_autofire_hud(struct NativePlayWorld*w){
  struct NativeSession*s=w->session;unsigned mask=0;
  if(s->state==SESSION_PLAY||s->state==SESSION_FINAL)
   for(unsigned i=0;i<2;i++)if(s->auto_fire[i].enabled&&w->results.live_active[i]==1)mask|=1u<<i;
- for(unsigned i=0;i<2;i++)if((s->auto_fire_hud^mask)&(1u<<i)){
+ for(unsigned i=0;i<2;i++)if((mask&(1u<<i))||s->auto_fire_hud==255||((s->auto_fire_hud^mask)&(1u<<i))){
   uint16_t at=i?0x37d:0x7d;
   if(mask&(1u<<i)){static const uint8_t label[]="Auto fire ";if(!bytes(w,at,label,10))return 0;}
   else if(!blank(w,at,10))return session_fail(w);

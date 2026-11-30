@@ -9,9 +9,10 @@ int main(void){
  native_autofire_update(&p[0],L,1);assert(p[0].enabled&&!p[1].enabled);
  for(unsigned i=0;i<120;i++){
   native_autofire_update(&p[0],L|B,1);assert(p[0].enabled);
-  assert(native_autofire_actions(&p[0],PB_FIRE,0,1)==PB_FIRE);
+  assert(native_autofire_actions(&p[0],PB_FIRE,0,1)==((i&3)==0?PB_FIRE:0));
  }
  assert(native_autofire_actions(&p[0],0,0,1)==0);
+ native_autofire_update(&p[0],B,1);
  assert(native_autofire_actions(&p[0],PB_FIRE|PB_JUMP|PB_GRENADE,PB_JUMP,1)==(PB_FIRE|PB_JUMP));
  assert(native_autofire_actions(&p[0],PB_FIRE,0,0)==0);
  native_autofire_update(&p[0],0,1);native_autofire_update(&p[0],L,1);
