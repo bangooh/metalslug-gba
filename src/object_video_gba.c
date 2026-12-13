@@ -140,9 +140,9 @@ RESIDENT_HOT int native_object_commit(struct NativeObjectFrame*f){
   copy16(u->pixels,0x06010000u+(unsigned)u->tile*32,count*16);
   i=end;
  }
- for(unsigned bank=0;bank<f->palette_count;bank++)if(palette_dirty&(1u<<bank))copy16(f->palettes[bank],0x05000200u+bank*32u,16);
+ for(unsigned bank=0;bank<f->palette_count;bank++)if(palette_dirty&(1u<<bank))copy16(native_display_colors(f->palettes[bank],256+bank*16),0x05000200u+bank*32u,16);
  copy16(f->oam,0x07000000,NATIVE_OBJ_LIMIT*4);
  *display=control|0x1040;f->ready=0;return 1;
 }
 
-void native_object_stage_palette(struct NativeObjectFrame*f){palette_dirty=native_palette_dirty(&f->palettes[0][0],0x05000200,f->palette_count);}
+void native_object_stage_palette(struct NativeObjectFrame*f){palette_dirty=native_palette_dirty(native_display_colors(&f->palettes[0][0],256),0x05000200,f->palette_count);}

@@ -1,5 +1,8 @@
 #include "entities.h"
 #include "slug_support.h"
+#include <stddef.h>
+_Static_assert(offsetof(struct SlugAuxActor,actor)==0 && offsetof(struct ItemActor,actor)==0 &&
+ offsetof(struct InteractionActor,actor)==0 && offsetof(struct EnemyActor,actor)==0,"actor prefix");
 _Static_assert(sizeof(struct EntityPool)<=65536,"native object pool exceeds its EWRAM budget");
 static void fault(struct EntityPool*p,unsigned code){if(!p->fault)p->fault=(uint8_t)code;}
 struct EntityRef entity_ref(const struct NativeEntity*e){
@@ -110,7 +113,12 @@ static void prepare(struct EntityPool*p,struct NativeEntity*e){
   motion=&a->movement_flags;display=&a->display_flags;
   if(e->kind==ENTITY_PLAYER)e->payload.player.animation_changed=0;
  }else{
-  struct WeaponActor*a=entity_weapon_actor(e);if(!a){fault(p,7);return;}
+  /* These variants all start with WeaponActor. The Slug uses a pointer. */
+  struct WeaponActor*a;
+  if(e->kind==ENTITY_SLUG)a=e->payload.slug?&e->payload.slug->actor:0;
+  else if(e->kind>=ENTITY_PROJECTILE&&e->kind<=ENTITY_ENEMY)a=(struct WeaponActor*)&e->payload;
+  else a=0;
+  if(!a){fault(p,7);return;}
   animation=&a->animation;hit=&a->hit;timer=&a->damage_timer;
   motion=&a->movement_flags;display=&a->display_flags;
  }

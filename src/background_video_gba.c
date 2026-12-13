@@ -26,7 +26,7 @@ int native_background_commit(struct NativeBackgroundFrame*f,struct NativeVideoPa
   *(volatile uint16_t*)(0x04000010+i*4)=f->scroll_x[i];
   *(volatile uint16_t*)(0x04000012+i*4)=f->scroll_y[i];
  }
- for(unsigned bank=0;bank<(f->hud_reserved?12u:16u);bank++)if(palette_dirty&(1u<<bank))copy((f->depth4?native_background_4(f)->physical_colors:p->colors)+bank*16,0x05000000u+bank*32,8);
+ for(unsigned bank=0;bank<(f->hud_reserved?12u:16u);bank++)if(palette_dirty&(1u<<bank))copy(native_display_colors(f->depth4?native_background_4(f)->physical_colors:p->colors,0)+bank*16,0x05000000u+bank*32,8);
  *display=(*display&~0x0f00)|f->enable;
  f->map_dirty=0;for(unsigned i=0;i<4;i++)f->map_rows[i]=0;f->ready=p->ready=0;return 1;
 }
@@ -47,5 +47,6 @@ void native_background_stage_palette(struct NativeBackgroundFrame*f,struct Nativ
   }
   for(unsigned bank=0;bank<banks;bank++){uint16_t*d=b->physical_colors+bank*16;d[0]=bank?0:p->colors[0];for(unsigned j=1;j<16;j++)d[j]=j<=b->counts[bank]?p->colors[b->indices[bank][j]]:0;}
  }
- palette_dirty=native_palette_dirty(colors,0x05000000,banks);
+ native_adjust_colors(colors,0,banks*16);
+ palette_dirty=native_palette_dirty(native_display_colors(colors,0),0x05000000,banks);
 }

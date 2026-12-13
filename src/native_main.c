@@ -3,6 +3,7 @@
 #include "native_audio.h"
 #include "native_link.h"
 #include "native_frontend.h"
+#include "native_options.h"
 #include "native_opening.h"
 #include "native_inflate.h"
 #include "../generated/neogeo-boot.h"
@@ -52,7 +53,7 @@ static void menu_music(void){
 static void title(void){
  native_link_gba_stop();wire_active=frozen=lobby_role=0;playing=linked=demo=presentation=0;native_app_status.playing=native_app_status.linked=native_app_status.demo=0;
  native_audio_gba_init(&audio);
- opening_intro=cinematic=tutorial_start=0;menu_music();show(NFRONT_TITLE,0);arm_link();
+ selection=0;opening_intro=cinematic=tutorial_start=0;menu_music();show(NFRONT_TITLE,0);arm_link();
 }
 static unsigned error_code(void){
  unsigned owner=world.fault?world.fault:session.fault?0x80|session.fault:video.fault?0x90:runtime.fault?0xa0:0;
@@ -91,6 +92,7 @@ static int begin(const struct NativeSessionConfig*c,const struct SourceRng*r,uns
 static void solo(unsigned is_demo,unsigned character){
  struct SourceRng rng;source_random_seed(&rng,is_demo?0:(uint16_t)vblank_count);
  struct NativeSessionConfig c=config(1u<<character,character);linked=0;if(!begin(&c,&rng,is_demo))error();
+ else if(!is_demo)session.auto_fire[character].enabled=native_options.autofire;
 }
 static void present(unsigned kind){
  struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
@@ -239,9 +241,20 @@ static void merge_rankings(void){
 static void menu_input(uint16_t keys,uint16_t edges){
  (void)keys;
  if(screen==NFRONT_TITLE){
-  native_frontend_title_tick(screen_age);
-  if(edges&12)start_game(native_title_character(edges));
-  else if(edges&1)start_game(0);
+  unsigned options=selection>=3,row=selection%3;
+  if(edges)screen_age=0;
+  if(edges&0xc0){
+   row=(row+((edges&64)?2:1))%3;selection=3*options+row;
+   native_frontend_menu(row,options);
+  }else if(options){
+   if(edges&2){selection=2;show(NFRONT_TITLE,wire_active&&link.agreed);}
+   else if(edges&0x31){native_option_change(&native_options,row,(edges&32)?-1:1);
+    if(row==1)show(NFRONT_TITLE,0);
+    else native_frontend_menu(row,1);}
+  }else if(edges&9){
+   if(row==2){selection=3;show(NFRONT_TITLE,0);}
+   else start_game(row);
+  }else if(edges&4)start_game(1);
   else if(edges&2)show(NFRONT_CONTROLS,0);
   else if(edges&0x300)present(NPRESENT_RANKING);
   else if(screen_age>=600&&(!wire_active||!link.agreed)){solo(1,0);demo_index^=1;}

@@ -1,7 +1,6 @@
 #include "hit_scene.h"
 static int fail(struct HitScene*s,unsigned reason){if(!s->fault)s->fault=(uint8_t)reason;return 0;}
 static int resolve(struct HitScene*s,struct NativeEntity*e,struct HitTarget*t){
- *t=(struct HitTarget){0};
  if(e->kind==ENTITY_PLAYER||e->kind==ENTITY_PLAYER_ARM){
   struct PlayerActionLayer*a=e->kind==ENTITY_PLAYER?&e->payload.player.actor:&e->payload.arm;
   a->hit.x=(int16_t)(a->transform.x>>8);a->hit.y=transform_y_up(&a->transform);a->hit.flip=a->transform.facing;
@@ -12,6 +11,7 @@ static int resolve(struct HitScene*s,struct NativeEntity*e,struct HitTarget*t){
   a->hit.x=(int16_t)(a->transform.x>>8);a->hit.y=transform_y_up(&a->transform);a->hit.flip=a->transform.facing;
   *t=(struct HitTarget){.actor=&a->hit,.defenses=a->defense,.count=a->defense_count};return 1;
  }
+ t->actor=0;t->defenses=0;t->count=0;
  /* Terrain followers and mission-event controllers carry scheduler state,
   * never an actor defense record. They can be descendants of enemy groups. */
  if(e->kind==ENTITY_GROUP||e->kind==ENTITY_TERRAIN_CONTACT||e->kind==ENTITY_MISSION)return 1;

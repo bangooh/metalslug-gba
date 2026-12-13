@@ -135,7 +135,10 @@ int native_link_receive(struct NativeLink*l,const uint16_t*p,unsigned n){
 }
 int native_link_offer(struct NativeLink*l,const struct NativeLinkInput*in){
  if(!l||!in||l->state!=NLINK_RUNNING||in->keys&~1023u)return 0;
- if(l->prepared)return 1;l->local=*in;l->prepared=1;return 1;
+ if(l->prepared)return 1;l->local=*in;
+ /* Compact frames omit the checksum. Normalize both peers identically. */
+ if(l->frame%CHECKSUM_PERIOD)l->local.checksum=0;
+ l->prepared=1;return 1;
 }
 int native_link_take(struct NativeLink*l,struct NativeLinkInput out[2]){
  if(!l||!out||l->state!=NLINK_RUNNING||l->leave)return -1;
@@ -150,8 +153,8 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*w){
  if(!w)return 0;uint32_t h=2166136261u;h=hash_word(h,w->ticks);h=hash_word(h,w->rng.head);
  for(unsigned i=0;i<32;i++)h=hash_word(h,w->rng.words[i]);
  h=hash_word(h,w->entities.active_count);h=hash_word(h,w->enemies.mission_time);
- if(w->session){const struct NativeSession*s=w->session;h=hash_word(h,s->state|s->credits<<8|s->paused<<16|s->transition_hold<<24);
-  for(unsigned i=0;i<2;i++)h=hash_word(h,s->player[i].state|s->player[i].lives<<8|s->auto_fire[i].enabled<<16|s->auto_fire[i].l_held<<24|s->auto_fire[i].phase<<25);}
+ if(w->session){const struct NativeSession*s=w->session;h=hash_word(h,s->state|s->credits<<8|s->paused<<16|(uint32_t)s->transition_hold<<24);
+  for(unsigned i=0;i<2;i++)h=hash_word(h,s->player[i].state|s->player[i].lives<<8|s->auto_fire[i].enabled<<16|s->auto_fire[i].l_held<<24|(uint32_t)s->auto_fire[i].phase<<25);}
  if(w->scene_runtime){const struct SceneRuntime*s=w->scene_runtime;h=hash_word(h,s->camera.x);h=hash_word(h,s->camera.y);h=hash_word(h,s->command|s->scene<<16);
   for(unsigned i=0;i<sizeof(s->maps.collision);i++){h^=s->maps.collision[i];h*=16777619u;}}
  for(unsigned i=1;i<ENTITY_CAPACITY;i++){
@@ -160,7 +163,7 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*w){
   if(e->kind==ENTITY_PLAYER||e->kind==ENTITY_PLAYER_ARM){const struct PlayerActionLayer*p=e->kind==ENTITY_PLAYER?&e->payload.player.actor:&e->payload.arm;t=&p->transform;a=&p->animation;h=hash_word(h,(uint16_t)p->hit.hp);}
   else {const struct WeaponActor*p=entity_weapon_actor((struct NativeEntity*)e);if(p){t=&p->transform;a=&p->animation;h=hash_word(h,(uint16_t)p->hit.hp|p->state<<16);}}
   if(t){h=hash_word(h,(uint32_t)t->x);h=hash_word(h,(uint32_t)t->y);h=hash_word(h,t->facing|t->priority<<8);}
-  if(a)h=hash_word(h,a->cursor|a->delay<<16|a->freeze<<24);
+  if(a)h=hash_word(h,a->cursor|a->delay<<16|(uint32_t)a->freeze<<24);
  }
  return h;
 }

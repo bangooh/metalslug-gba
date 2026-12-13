@@ -1,4 +1,6 @@
 #include "native_frontend.h"
+#include "native_options.h"
+struct NativeOptions native_options={0,1,FLASH_LOW};
 #include "native_inflate.h"
 #include "../m1_native/runtime.h"
 #include "native_link.h"
@@ -26,7 +28,7 @@ static char glyph(unsigned value){
 /* Small version label for the title's lower-left corner: a 3x5 pixel face
  * (narrower than the 8x8 HUD font), drawn into three spare BG0 tiles after
  * the 96 font tiles and shown with the font's white (bank 15, index 1). */
-#define NATIVE_VERSION_LABEL "V 0.9.1"
+#define NATIVE_VERSION_LABEL "V 0.9.2"
 static void version_label(void){
  static const uint8_t glyphs[][5]={ /* rows, bit2 = leftmost column */
   {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,1,2,2},{7,5,7,5,7},{7,5,7,1,7},
@@ -45,8 +47,33 @@ static void version_label(void){
  volatile uint16_t*m=(volatile uint16_t*)0x0600f800;
  for(unsigned i=0;i<3;i++)m[19*32+i]=0xf000+96+i;
 }
-void native_frontend_title_tick(unsigned age){
- if(age%30==0)text(10,16,(age/30)&1?"          ":"PUSH START");
+/* Two copies of the existing glyphs. Only the options panel is opaque. */
+static void menu_tiles(unsigned options){
+ volatile uint32_t *dst=(volatile uint32_t*)(0x0600c000+100*32);
+ const uint32_t *src=(const uint32_t*)(hud_font+32*32);
+ for(unsigned i=0;i<64*8;i++){
+  uint32_t ink=src[i],paper=options?0x33333333u-3*ink:0;
+  dst[i]=paper|ink;dst[i+64*8]=paper|(ink<<1);
+ }
+ R16(0x050001e4)=0x02ff;R16(0x050001e6)=0x1084;
+}
+static void label(unsigned x,unsigned y,const char*s,unsigned gold){
+ volatile uint16_t *map=(volatile uint16_t*)0x0600f800;
+ for(;*s&&x<30;x++,s++)map[y*32+x]=0xf064+64*gold+(*s-32);
+}
+void native_frontend_menu(unsigned row,unsigned options){
+ if(!options){
+  label(11,16,"1P START",row==0);label(11,17,"2P START",row==1);
+  label(12,18,"OPTION",row==2);return;
+ }
+ const char *level=native_options.flash==FLASH_LOW?"LOW ":native_options.flash?"FULL":"OFF ";
+ char brightness[]="1 / 5";brightness[0]='0'+native_options.brightness;
+ label(10,10,"- OPTION -",1);
+ for(unsigned i=0;i<3;i++)label(2,12+i*2,row==i?">":" ",row==i);
+ label(4,12,"AUTO FIRE",row==0);label(21,12,native_options.autofire?"ON ":"OFF",row==0);
+ label(4,14,"BRIGHTNESS",row==1);label(21,14,brightness,row==1);
+ label(4,16,"SCREEN FLASH",row==2);label(21,16,level,row==2);
+ label(4,19,"LEFT/RIGHT    B: BACK",0);
 }
 void native_frontend_link_progress(unsigned percent){if(percent>100)percent=100;number(13,15,percent,3,0);text(16,15,"%");}
 void native_frontend_show(enum NativeFrontendScreen screen,unsigned selection,const struct HighScoreRecord*table,unsigned detail){
@@ -63,9 +90,13 @@ void native_frontend_show(enum NativeFrontendScreen screen,unsigned selection,co
   copy(title_palette,0x05000000,512);native_inflate(title_tiles,(void*)0x06000000,28864,1);native_inflate(title_maps,(void*)0x0600e000,6144,1);
   R16(0x05000000)=0; /* Transparent backdrop must not expose asset magenta. */
   R16(0x050001e2)=0x7fff;R16(0x0400000a)=0x1e01;R16(0x0400000c)=0x1d02;R16(0x0400000e)=0x1c03;display=0x0f40;
-  (void)selection;
-  text(10,16,"PUSH START");text(3,18,"(C)1996 NAZCA CORPORATION");version_label();
-  if(detail)text(10,19,"2P LINK OK");break;
+  unsigned options=selection>=3;menu_tiles(options);
+  native_title_colors(title_palette,(volatile uint16_t*)0x05000000);
+  if(options)for(unsigned y=9;y<20;y++)label(0,y,"                              ",0);
+  else{label(4,19,"(C)1996 NAZCA CORPORATION",0);version_label();}
+  native_frontend_menu(selection%3,options);
+  if(detail&&!options)text(10,15,"2P LINK OK");
+  break;
  }
  case NFRONT_CONTROLS:
   text(9,2,"HOW TO PLAY");text(3,5,"D-PAD   MOVE / AIM");text(3,7,"A       JUMP");text(3,9,"B       FIRE");text(3,11,"R       GRENADE");text(3,13,"START   PAUSE / CONTINUE");text(2,17,"A: TUTORIAL   B: TITLE");break;

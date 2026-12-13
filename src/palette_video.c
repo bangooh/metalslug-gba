@@ -19,6 +19,10 @@ static void render(struct NativePaletteState*s,const struct ScenePaletteFade*f){
  const uint16_t*from=native_palette(s->source),*to=native_palette(s->target);
  /* Source colour0 is a control word; transparent index0 is never shaded. */
  s->colors[0]=0;
+ if(!(s->flags&2)&&((s->flags&8)||!f->mode)){
+  for(unsigned i=1;i<16;i++)s->colors[i]=from[i];
+  return;
+ }
  for(unsigned i=1;i<16;i++){
   uint16_t c=from[i];
   if(s->flags&2){

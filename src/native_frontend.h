@@ -8,5 +8,5 @@ enum NativeFrontendScreen {NFRONT_TITLE,NFRONT_CONTROLS,NFRONT_RANKING,NFRONT_LI
 static inline unsigned native_title_character(uint16_t edges){return (edges&4)&&!(edges&8);}
 void native_frontend_show(enum NativeFrontendScreen,unsigned selection,const struct HighScoreRecord*,unsigned detail);
 void native_frontend_link_progress(unsigned);
-void native_frontend_title_tick(unsigned age);
+void native_frontend_menu(unsigned row,unsigned options);
 #endif

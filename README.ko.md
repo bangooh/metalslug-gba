@@ -1,4 +1,6 @@
-# Metal Slug GBA 0.9.1 — 원본 파일 기반 로컬 빌더
+# Metal Slug GBA 0.9.2 — 원본 파일 기반 로컬 빌더
+
+**0.9.2 복원 테스트 빌드**에서 1P START는 마르코, 2P START는 타마로 시작합니다. OPTION에서 오토파이어, 밝기(1~5), 화면 플래시(OFF, LOW, FULL)를 조절할 수 있습니다. 기본값은 OFF, 1, LOW입니다. [복원 및 검증 기록](RECOVERY.md)
 
 [![Metal Slug GBA 소개 영상 — 클릭하여 YouTube에서 보기](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
@@ -67,7 +69,7 @@ python3 build_rom.py --rom /경로/mslug.zip --bios /경로/neogeo.zip --cc /경
 
 원본 ZIP 내부 파일의 이름·크기·SHA-256은 [입력 목록](assets/input-hashes.json)을 확인하세요. 저작권 자료의 다운로드 링크는 제공하지 않습니다. 의존성 설치 후 변환·컴파일에는 다운로드가 필요하지 않습니다. 수 GB의 여유 공간이 필요합니다.
 
-결과는 `dist/metal-slug-gba-native-v0.9.1.gba`에 생성됩니다. 0.9.1은 0.9.0 대비 성능 개선, 화면 정렬 수정, A=점프·B=발사 조작 변경을 포함합니다(CHANGELOG 참고). 0.9.0 출력 해시와 제한 사항은 [빌드 검증 기록](audit/standalone-build.json)을 확인하세요. 실기 및 전체 미션 플레이 검증을 의미하지 않습니다.
+결과는 `dist/metal-slug-gba-native-v0.9.2.gba`에 생성됩니다. 0.9.1은 0.9.0 대비 성능 개선, 화면 정렬 수정, A=점프·B=발사 조작 변경을 포함합니다(CHANGELOG 참고). 0.9.0 출력 해시와 제한 사항은 [빌드 검증 기록](audit/standalone-build.json)을 확인하세요. 실기 및 전체 미션 플레이 검증을 의미하지 않습니다.
 
 ## 권리 표기
 
