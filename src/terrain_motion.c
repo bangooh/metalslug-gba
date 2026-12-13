@@ -335,7 +335,7 @@ int terrain_shape_at(struct TerrainWorld*w,struct TerrainMotion*m,int16_t x,int1
 static struct TerrainMotion weapon_motion(struct WeaponActor*a){
  return (struct TerrainMotion){.transform=&a->transform,.hit=&a->hit,.vx=a->vx,.vy=a->vy,.ax=a->ax,.ay=a->ay,
   .slope=a->ground_slope,.ground_tag=a->ground_tag,.movement_flags=a->movement_flags,
-  .collision_flags=a->collision_flags,.platform_ids=a->platform_ids,.previous_direction=a->previous_direction};
+  .collision_flags=a->collision_flags,.platform_ids=a->platform_ids,.player_boundary=0,.previous_direction=a->previous_direction};
 }
 int terrain_weapon_move(void*user,struct WeaponActor*a,enum WeaponMove policy,struct WeaponContact*contact){
  struct TerrainWorld*w=user;struct TerrainMotion m=weapon_motion(a);

@@ -18,7 +18,28 @@ void native_object_begin(struct NativeObjectFrame*f,unsigned budget){
  if(!f)return;native_object_bridge_scratch(0,0);f->mutable_generation=0;f->count=f->upload_count=f->tile_count=f->palette_count=f->affine_count=f->ready=f->fault=0;
  f->tile_budget=budget<=NATIVE_OBJ_TILE_LIMIT?budget:0;f->dense_layout=0;
  f->palette_protected=f->palette_spills=f->tile_compactions=0;f->compact_clean=0;f->palette_merges=f->palette_exact=f->palette_merge_error=0;f->palette_tolerance=5;
+#if defined(__arm__) && defined(__thumb__)
+ /* Clear the 512-byte upload table in four blocks without using DMA.
+  * The valid flags are the only palette cache bytes that need clearing. */
+ _Static_assert(sizeof(f->scratch.uploads)==512,"upload table size");
+ _Static_assert(__builtin_offsetof(struct NativeObjectFrame,scratch.uploads)%4==0,"word alignment");
+ uint16_t*cursor=f->scratch.uploads;
+ const uint16_t*end=cursor+256;
+ __asm__ volatile(
+  "movs r2, #0\n"
+  "movs r5, #0\n"
+  "movs r6, #0\n"
+  "movs r7, #0\n"
+  "1:\n"
+  ".rept 8\n"
+  "stmia %0!, {r2,r5,r6,r7}\n"
+  ".endr\n"
+  "cmp %0, %1\n"
+  "bne 1b\n"
+  : "+&l"(cursor) : "l"(end) : "r2","r5","r6","r7","cc","memory");
+#else
  for(unsigned i=0;i<256;i++)f->scratch.uploads[i]=0;
+#endif
  for(unsigned i=0;i<16;i++){f->scratch.palettes[i].valid=0;f->palette_used[i]=0;}
  memo_count=0;
  if(!f->tile_budget)f->fault=NOBJ_TILES;

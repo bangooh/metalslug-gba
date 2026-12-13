@@ -1,6 +1,7 @@
 #include "../m1_native/runtime.h"
 #include "../generated/m1-assets.h"
 #include "native_video.h"
+#include "native_options.h"
 #include "object_scanline.h"
 #include "../generated/ending-background-palette.inc"
 #include "play_world.h"
@@ -50,11 +51,55 @@ static int background_can_unprune(const struct NativeBackgroundFrame*f){
  }
  return 1;
 }
+/* Keep unadjusted source colors for the renderer and palette comparisons.
+ * Only the final hardware transfer sees these buffers. */
+static const uint8_t brightness_curve[4][528]={
+#include "brightness.inc"
+};
+/* The palette builder has finished using hash and keys before DMA staging.
+ * Only campaign frames preserve this scratch space across frames. */
+static uint16_t *adjusted,*previous_bg;
+static uint16_t previous_obj[192];
+static unsigned previous_level;
+static inline unsigned corrected(const uint8_t *curve,unsigned c){
+ unsigned r=c&31,g=c>>5&31,b=c>>10&31,m=r>g?r:g;
+ if(b>m)m=b;
+ const uint8_t*row=curve+m*(m+1)/2;
+ return row[r]|row[g]<<5|row[b]<<10;
+}
+void native_title_colors(const uint16_t*src,volatile uint16_t*dst){
+ unsigned level=native_options.brightness;
+ const uint8_t*curve=level>=2&&level<=5?brightness_curve[level-2]:0;
+ for(unsigned i=1;i<240;i++)dst[i]=curve?corrected(curve,src[i]):src[i];
+}
+void native_adjust_colors(const uint16_t*src,unsigned offset,unsigned count){
+ unsigned level=native_options.brightness;
+ if(level<2||level>5)return;
+ /* The first twelve banks of each layer have a contiguous history.
+  * The remaining OBJ banks use the tail of keys. */
+ unsigned banks=count/16,first=banks>12?12:banks;
+ uint16_t *prev=offset?previous_obj:previous_bg;
+ unsigned dirty=native_palette_dirty(src,(uintptr_t)prev,first);
+ if(banks>12)dirty|=offset?native_palette_dirty(src+192,(uintptr_t)(previous_bg+192),banks-12)<<12:0xf000;
+ const uint8_t*curve=brightness_curve[level-2];
+ for(unsigned bank=0;dirty;bank++,dirty>>=1){
+  if(!(dirty&1))continue;
+  uint16_t *history=bank<12?prev:previous_bg;
+  for(unsigned i=bank*16;i<bank*16+16;i++){
+   unsigned c=src[i]&0x7fff,j=offset+i;
+   if(offset||bank<12){if(history[i]==c)continue;history[i]=c;}
+   adjusted[j]=corrected(curve,c);
+  }
+ }
+}
+const uint16_t*native_display_colors(const uint16_t*src,unsigned offset){
+ return native_options.brightness>=2&&native_options.brightness<=5?adjusted+offset:src;
+}
 int native_video_prepare(void*ctx,struct NativePlayWorld*w){
  struct NativeVideo*v=ctx;if(!v||v->fault||w!=v->world||w->video.fault)return fail(v);
  PROFILE_BEGIN();
  /* Event requests are latched until a complete frame can be published. */
- v->flash_pending=!!(w->weapons.shotgun_flash||w->enemies.scene_flags[1]);
+ v->flash_pending=native_options.flash&&(w->weapons.shotgun_flash||w->enemies.scene_flags[1]);
  unsigned bg_transfer=0;
  if(native_result_background_prepare(v)){v->background_palette.base=0;if(v->fault)return fail(v);goto objects;}
  /* NeoGeo backdrop is palette FF entry F (colour RAM FFF), including
@@ -194,6 +239,16 @@ objects:
  if(!native_object_resident_stage(&v->objects.frame))return fail(v);
  if(bg_transfer)m1_runtime_prestage_objects(v,bg_transfer);
  PROFILE_SPLIT(4);
+ if(native_options.brightness>1){
+  adjusted=v->colors.hash;previous_bg=v->colors.keys;
+  if(!v->bg4_replanned||previous_level!=native_options.brightness||!v->commits){
+   for(unsigned i=0;i<256;i++)previous_bg[i]=0xffff;
+   for(unsigned i=0;i<192;i++)previous_obj[i]=0xffff;
+  }
+  previous_level=v->bg4_replanned?native_options.brightness:0;
+  if(v->bg4_replanned)native_adjust_colors(v->colors.colors,0,192);
+  native_adjust_colors(&v->objects.frame.palettes[0][0],256,v->objects.frame.palette_count*16);
+ }else previous_level=0;
  if(!v->bg4_replanned)native_background_stage_palette(&v->backgrounds,&v->colors);native_object_stage_palette(&v->objects.frame);
  if(v->hud_active)native_hud_stage_palette((struct NativeHudFrame*)v->fixed.pixels);
  for(unsigned x=0;x<40;x++)v->tiles.fixed_dirty[x]=0;
@@ -223,7 +278,7 @@ static void transfer(struct NativeVideo*v){
  if(v->world->session&&v->world->session->state==SESSION_GAMEOVER&&
     v->world->results.progress<6)R16(0x04000000)&=(uint16_t)~0x1000;
  R16(0x04000050)=v->backgrounds.fade_control;R16(0x04000054)=v->backgrounds.fade_level;
- if(v->flash_pending){R16(0x04000050)=0xbf;R16(0x04000054)=16;v->flash_pending=0;v->flash_active=1;}
+ if(v->flash_pending){R16(0x04000050)=0xbf;R16(0x04000054)=native_options.flash==FLASH_LOW?4:16;v->flash_pending=0;v->flash_active=1;}
  if(v->backgrounds.depth4)v->bg4_commits++;
  v->fixed.upload_pending=0;
  v->commits++;

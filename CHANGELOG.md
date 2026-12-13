@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.9.2 Recovery R1 (test build)
+
+- Restore Marco, Tarma and OPTION entries on the title screen.
+- Add brightness levels 1–5 and screen flash options OFF, LOW (default) and FULL.
+- Restore rendering and entity optimizations from the Perf series. See [verification scope](RECOVERY.md).
+- Normalize checksums on compact link frames and fingerprint campaign headers.
+- Keep standalone GUI converter files outside this branch.
 
 - L toggles auto fire independently for each player. While enabled, hold B
   to keep firing within the existing weapon animation and projectile limits.

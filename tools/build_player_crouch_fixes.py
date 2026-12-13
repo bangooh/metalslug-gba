@@ -124,7 +124,7 @@ def main():
     def variants(m):
         out=[('full',)+tuple(M[m*9])]
         # variants 1..8 are the 1-2 pixel wide extreme-shrink slivers (never used for the
-        # players at normal size); they are left as they are.
+        # players at normal size). Rebuild these after applying the base edits.
         if D[m][1]:out.append(('dense',)+tuple(D[m]))
         return out
     now={m:picture(*variants(m)[0][1:],ORIGIN[m])[0] for m in ORIGIN}
@@ -220,6 +220,9 @@ def main():
             for n in ['native-scaled-objects.4bpp','scaled-drawing-data.c','scaled-drawing-data.h']:
                 if n in ledger.get('files',{}):ledger['files'][n]=hashlib.sha256((G/n).read_bytes()).hexdigest()
             lp.write_text(json.dumps(ledger,indent=2))
+    if todo:
+        from player_art_r2 import repack_crouches
+        repack_crouches(G, assets)
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/'patch.json').write_text(json.dumps(dict(schema='mslug-player-crouch-fixes',version=1,assets=assets),separators=(',',':'))+'\n')
     print(json.dumps({'changed_chunks':len(modified),'appended_bytes':sum(len(d) for d in cache),'pixel_bytes':len(pixels)}))

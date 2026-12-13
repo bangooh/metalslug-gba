@@ -125,6 +125,7 @@ def compact_chunks(im,limit,baseline):
  assert not remaining.any()
  return result
 def main():
+ from player_art_r2 import PlayerArt
  fonts=ApprovedFonts()
  local_path=R/"art/character-local-fixes/patch.json"
  local_maps={a["target"]["source"]:a for a in json.loads(local_path.read_text())["assets"] if a["target"]["kind"]=="scaled-map"} if local_path.exists() else {}
@@ -140,6 +141,8 @@ def main():
  player_maps=[{a["target"]["source"]:a for a in st if a["target"]["kind"]=="scaled-map"} for st in player_stages]
  player_frames=[[a for a in st if a["target"]["kind"]=="approved-player"] for st in player_stages]
  hexpixels=lambda rows:np.array([[int(c,16) for c in row] for row in rows],np.uint8)
+ repairs=PlayerArt(next(hexpixels(a["rows"]) for stage in reversed(player_stages)
+                        for a in stage if a["target"].get("map_id")==7739))
  # reviewed.prepare() only recognises its own approved frames: unwind ours first.
  tiles_path=G/'player.tiles';tiles=bytearray(tiles_path.read_bytes())
  for frames in reversed(player_frames):
@@ -201,6 +204,7 @@ def main():
    assert player_asset['target']['map_id']==mid and player_asset['target']['origin']==[left*3//4,top*3//4]
    assert np.array_equal(reduced,hexpixels(player_asset['original'])),('Player fix baseline mismatch',mid)
    reduced=hexpixels(player_asset['rows']);assert reduced.shape==(canvas.shape[0]*3//4,canvas.shape[1]*3//4)
+  reduced=repairs.apply(mid,canvas,reduced,scale)
   base_chunks=0;base_layout=None
   for vy in range(3):
    for vx in range(3):
@@ -261,6 +265,7 @@ def main():
   +f'enum {{NATIVE_SCALED_SOURCE_MAP_COUNT={len(maps)},NATIVE_SCALED_VARIANTS=9,NATIVE_SCALED_MAP_COUNT={len(outmaps)},NATIVE_SCALED_CHUNK_COUNT={len(outchunks)},NATIVE_SCALED_PIXEL_BYTES={len(output)}}};\n'
   +'extern const struct NativeScaledMap native_scaled_maps[NATIVE_SCALED_MAP_COUNT];\nextern const struct NativeScaledMap native_dense_maps[NATIVE_SCALED_SOURCE_MAP_COUNT];\nextern const struct NativeScaledChunk native_scaled_chunks[NATIVE_SCALED_CHUNK_COUNT];\nextern const uint8_t native_scaled_sprite_pixels[NATIVE_SCALED_PIXEL_BYTES];\n#endif\n')
  names=['native-scaled-objects.4bpp','native-scaled-background-12x12.4bpp','native-scaled-fixed-6x6.4bpp','scaled-drawing-data.c','scaled-drawing-data.h']
+ repairs.verify()
  report=dict(scale='nearest150percent_then50percent',approved_font_overrides=fonts.report(),reviewed_assets=reviewed.report(),source_canvas=[320,224],scaled_canvas=[240,168],viewport=[240,160],crop=dict(top=4,bottom=4,left=0,right=0),
   source_ledger_sha256=digest(G/'drawing-source.json'),source_data_sha256=digest(G/'drawing-data.c'),
   programs=len(ledger['programs']),maps=len(maps),map_variants=len(outmaps),dense_maps=dense_count,tiny_axis_factors=[1,2],chunks=len(outchunks),unique_blocks=len(lookup),object_bytes=len(output),

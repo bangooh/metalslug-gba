@@ -49,6 +49,7 @@ __attribute__((target("thumb"),optimize("O2"),section(".iwram.audio_irq"),noinli
  if(!native_audio_audible(a,played)){native_audio_gba_stop();return;}
  unsigned fetched=((now>>4)+1)&4095,current=fetched>>1,blocks=(current-cursor)&2047;
  if(blocks>4){a->fault=NAUDIO_UNDERRUN;native_audio_gba_stop();return;}
+ if(!blocks&&!pending_wrap)return;
  if((cursor&7)+blocks>=8)pending_wrap=1;
  if(pending_wrap){
   /* FIFO requests and Timer1 cascade occur at the same sample boundary.

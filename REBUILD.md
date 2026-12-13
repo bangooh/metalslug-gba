@@ -1,4 +1,4 @@
-# Rebuilding Metal Slug GBA 0.9.0
+# Rebuilding Metal Slug GBA 0.9.2
 
 ## Standalone original-ROM build
 
@@ -19,7 +19,7 @@ python3 build_rom.py --rom /path/to/mslug.zip --bios /path/to/neogeo.zip \
 ```
 
 After dependencies are installed, conversion and compilation need no network.
-Output: `dist/metal-slug-gba-native-v0.9.1.gba`.
+Output: `dist/metal-slug-gba-native-v0.9.2.gba`.
 Build report: `generated/native-build.json`.
 Allow several GB of disk space and several minutes.
 
@@ -53,7 +53,7 @@ new fingerprint deliberately prevents treating changed inputs as the original
 link build. Use the same ROM on both linked consoles. Physical link, full mission
 playthrough and listening tests remain outside this build verification.
 
-See `audit/standalone-build.json` for the clean-build output hash, checks and
+See `audit/standalone-build.json` for the historical 0.9.0 output hash, checks and
 limitations. This report distinguishes extraction/compilation from gameplay tests.
 
 ## Optional historical recovery route

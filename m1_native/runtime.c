@@ -766,7 +766,7 @@ M1DMA int m1_runtime_commit(struct NativeVideo*v){
   *(volatile uint16_t*)(0x04000008+l*2)=(((s->groups>>l)&1)<<3)|((28+l)<<8)|s->priority[l];
   *(volatile uint16_t*)(0x04000010+l*4)=f->scroll_x[l];*(volatile uint16_t*)(0x04000012+l*4)=f->scroll_y[l];f->dirty_rows[l]=0;
  }
- copy(v->colors.colors,0x05000000,96);
+ copy(native_display_colors(v->colors.colors,0),0x05000000,96);
  s->committed_groups=s->groups&((1u<<f->layers)-1);s->committed=1;
  *(volatile uint16_t*)0x04000000=(*(volatile uint16_t*)0x04000000&~0xf00)|(((1u<<f->layers)-1)<<8);
  v->backgrounds.ready=v->colors.ready=0;return 1;

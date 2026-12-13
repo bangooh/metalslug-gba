@@ -1,4 +1,6 @@
-# Metal Slug GBA 0.9.1 — local ROM builder
+# Metal Slug GBA 0.9.2 — local ROM builder
+
+**0.9.2 Recovery R1** restores the title menu and options. Choose 1P START for Marco or 2P START for Tarma. OPTION changes auto fire, brightness (1–5) and screen flash (OFF, LOW, FULL). Defaults are OFF, 1 and LOW. See [recovery notes](RECOVERY.md).
 
 [![Metal Slug GBA showcase — watch on YouTube](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
@@ -72,7 +74,7 @@ The builder checks the original input hashes before conversion. Required ZIP mem
 
 After installing dependencies, conversion and compilation run without network downloads. Allow several GB of disk space and several minutes. `.work/input` stages your local ROM members and the bundled decoders; it is not an external checkout.
 
-Output: `dist/metal-slug-gba-native-v0.9.1.gba`
+Output: `dist/metal-slug-gba-native-v0.9.2.gba`
 
 ## Verification
 
@@ -80,7 +82,7 @@ The standalone build is checked from an empty output tree, using only repository
 files and the two original ZIPs. See [audit/standalone-build.json](audit/standalone-build.json)
 for the tested compiler, output hash, comparison scope and limitations.
 
-Release version remains **0.9.0**. This is a new build identity: matching version
+This branch contains the **0.9.2 recovery build**. Matching version
 text alone does not establish link compatibility with an older cartridge.
 Compilation is not a hardware or complete gameplay test.
 

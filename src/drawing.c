@@ -4,7 +4,7 @@ static const struct NativeDrawingSet*sets[32] __attribute__((section(".iwram.dra
 int native_drawing_resolve(const struct Animation*a,const struct NativeDrawing**out){
  if(!a||!out)return 0;*out=0;if(a->drawing==65535)return 1;
  if(!a->drawing_program)return 0;
- uintptr_t key=(uintptr_t)a->drawing_program;unsigned slot=((key>>2)^(key>>9))&31;
+ uintptr_t key=(uintptr_t)a->drawing_program;unsigned slot=((key>>12)^(key>>22))&31;
  const struct NativeDrawingSet*s=sets[slot];
  if(!s||s->program!=a->drawing_program){
   unsigned i;for(i=0;i<NATIVE_DRAWING_SET_COUNT;i++)if(native_drawing_sets[i].program==a->drawing_program)break;
