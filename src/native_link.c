@@ -41,9 +41,10 @@ int native_link_config(struct NativeLinkConfig*c,const struct NativeSessionConfi
  if(!c||!s||!r)return 0;*c=(struct NativeLinkConfig){.session=*s,.rng=*r,.epoch=epoch};
  const uint32_t build[4]=NATIVE_LINK_BUILD;for(unsigned i=0;i<4;i++)c->build[i]=build[i];return valid_config(c);
 }
-int native_link_select_character(struct NativeLink*l,unsigned character){
- if(!l||l->slot||l->state>NLINK_READY||l->control!=NLCTRL_IDLE||character>1)return 0;
- if(l->config.session.first_character==character)return 1;
+int native_link_select_game(struct NativeLink*l,unsigned character,unsigned difficulty){
+ if(!l||l->slot||l->state>NLINK_READY||l->control!=NLCTRL_IDLE||character>1||difficulty>7)return 0;
+ if(l->config.session.first_character==character&&l->config.session.difficulty==difficulty)return 1;
+ l->config.session.difficulty=(uint8_t)difficulty;
  l->config.session.first_character=(uint8_t)character;
  l->config_hash=config_hash(&l->config);
  /* The guest must acknowledge the new choice before the start barrier. */

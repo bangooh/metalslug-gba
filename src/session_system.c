@@ -53,10 +53,18 @@ int session_pause(struct NativePlayWorld*w,uint8_t edge){
 int native_session_autofire_hud(struct NativePlayWorld*w){
  struct NativeSession*s=w->session;unsigned mask=0;
  if(s->state==SESSION_PLAY||s->state==SESSION_FINAL)
-  for(unsigned i=0;i<2;i++)if(s->auto_fire[i].enabled&&w->results.live_active[i]==1)mask|=1u<<i;
- for(unsigned i=0;i<2;i++)if((mask&(1u<<i))||s->auto_fire_hud==255||((s->auto_fire_hud^mask)&(1u<<i))){
+  for(unsigned i=0;i<2;i++)if(w->results.live_active[i]==1){
+   if(s->auto_fire[i].enabled)mask|=1u<<i;
+   else if(!s->config.arcade_mode&&!w->interactions.demo_mode)mask|=4u<<i;
+  }
+ /* Bits 0–1 track auto fire and 2–3 track the level in the same cells. */
+ for(unsigned i=0;i<2;i++)if((mask&(5u<<i))||s->auto_fire_hud==255||((s->auto_fire_hud^mask)&(5u<<i))){
   uint16_t at=i?0x37d:0x7d;
   if(mask&(1u<<i)){static const uint8_t label[]="Auto fire ";if(!bytes(w,at,label,10))return 0;}
+  else if(mask&(4u<<i)){
+   uint8_t label[]="LEVEL-1   ";label[6]+=(uint8_t)s->config.difficulty;
+   if(!bytes(w,at,label,10))return 0;
+  }
   else if(!blank(w,at,10))return session_fail(w);
  }
  s->auto_fire_hud=(uint8_t)mask;return 1;

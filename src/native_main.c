@@ -41,7 +41,7 @@ static void arm_link(void);
 static void vblank(void*unused){(void)unused;R16(0x04000202)=1;vblank_count++;if(playing&&!frozen)native_video_irq_vblank(&video);}
 static struct NativeSessionConfig config(unsigned players,unsigned character){
  return (struct NativeSessionConfig){.initial_players=players,.free_play=1,.allow_continue=1,
-  .initial_lives=3,.time_setting=0,.difficulty=3,.blood_enabled=1,.control_layout=0,.first_character=character};
+  .initial_lives=3,.time_setting=0,.difficulty=DEFAULT_RANK,.blood_enabled=1,.control_layout=0,.first_character=character};
 }
 static void show(unsigned next,unsigned detail){
  screen=next;screen_age=0;native_app_status.screen=next;
@@ -91,7 +91,9 @@ static int begin(const struct NativeSessionConfig*c,const struct SourceRng*r,uns
 }
 static void solo(unsigned is_demo,unsigned character){
  struct SourceRng rng;source_random_seed(&rng,is_demo?0:(uint16_t)vblank_count);
- struct NativeSessionConfig c=config(1u<<character,character);linked=0;if(!begin(&c,&rng,is_demo))error();
+ struct NativeSessionConfig c=config(1u<<character,character);linked=0;
+ if(!is_demo)c.difficulty=native_options.difficulty;
+ if(!begin(&c,&rng,is_demo))error();
  else if(!is_demo)session.auto_fire[character].enabled=native_options.autofire;
 }
 static void present(unsigned kind){
@@ -110,6 +112,7 @@ static void start_opening(void){
 static void arm_link(void){
  struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
  struct NativeSessionConfig c=config(3,playing&&!demo&&!presentation?session.config.first_character:0);struct NativeLinkConfig wire;
+ c.difficulty=playing&&!demo&&!presentation?session.config.difficulty:native_options.difficulty;
  wire_active=native_link_config(&wire,&c,&rng,vblank_count)&&native_link_gba_init(&link,&wire);
  lobby_role=0;
 }
@@ -120,7 +123,7 @@ static void begin_game(unsigned character){
  unsigned paired=wire_active&&link.agreed&&link.state==NLINK_READY;
  if(wire_active&&!link.slot){
   uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
-  int selected=native_link_select_character(&link,character);R16(0x04000208)=ime;
+  int selected=native_link_select_game(&link,character,native_options.difficulty);R16(0x04000208)=ime;
   if(!selected){error();return;}
  }
  if(paired){
@@ -241,18 +244,18 @@ static void merge_rankings(void){
 static void menu_input(uint16_t keys,uint16_t edges){
  (void)keys;
  if(screen==NFRONT_TITLE){
-  unsigned options=selection>=3,row=selection%3;
+  unsigned options=selection>=TITLE_COUNT,row=native_menu_row(selection);
   if(edges)screen_age=0;
   if(edges&0xc0){
-   row=(row+((edges&64)?2:1))%3;selection=3*options+row;
+   selection=native_menu_move(selection,edges&64);row=native_menu_row(selection);
    native_frontend_menu(row,options);
   }else if(options){
    if(edges&2){selection=2;show(NFRONT_TITLE,wire_active&&link.agreed);}
    else if(edges&0x31){native_option_change(&native_options,row,(edges&32)?-1:1);
-    if(row==1)show(NFRONT_TITLE,0);
+    if(row==OPT_BRIGHTNESS)show(NFRONT_TITLE,0);
     else native_frontend_menu(row,1);}
   }else if(edges&9){
-   if(row==2){selection=3;show(NFRONT_TITLE,0);}
+   if(row==2){selection=TITLE_COUNT;show(NFRONT_TITLE,0);}
    else start_game(row);
   }else if(edges&4)start_game(1);
   else if(edges&2)show(NFRONT_CONTROLS,0);

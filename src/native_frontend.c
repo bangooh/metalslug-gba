@@ -1,6 +1,6 @@
 #include "native_frontend.h"
 #include "native_options.h"
-struct NativeOptions native_options={0,1,FLASH_LOW};
+struct NativeOptions native_options=NATIVE_OPTIONS_DEFAULT;
 #include "native_inflate.h"
 #include "../m1_native/runtime.h"
 #include "native_link.h"
@@ -68,11 +68,13 @@ void native_frontend_menu(unsigned row,unsigned options){
  }
  const char *level=native_options.flash==FLASH_LOW?"LOW ":native_options.flash?"FULL":"OFF ";
  char brightness[]="1 / 5";brightness[0]='0'+native_options.brightness;
- label(10,10,"- OPTION -",1);
- for(unsigned i=0;i<3;i++)label(2,12+i*2,row==i?">":" ",row==i);
- label(4,12,"AUTO FIRE",row==0);label(21,12,native_options.autofire?"ON ":"OFF",row==0);
- label(4,14,"BRIGHTNESS",row==1);label(21,14,brightness,row==1);
- label(4,16,"SCREEN FLASH",row==2);label(21,16,level,row==2);
+ char difficulty[]="LEVEL 4";difficulty[6]='1'+native_options.difficulty;
+ label(10,9,"- OPTION -",1);
+ for(unsigned i=0;i<OPT_COUNT;i++)label(2,11+i*2,row==i?">":" ",row==i);
+ label(4,11,"DIFFICULTY",row==OPT_DIFFICULTY);label(21,11,difficulty,row==OPT_DIFFICULTY);
+ label(4,13,"AUTO FIRE",row==OPT_AUTO);label(21,13,native_options.autofire?"ON ":"OFF",row==OPT_AUTO);
+ label(4,15,"BRIGHTNESS",row==OPT_BRIGHTNESS);label(21,15,brightness,row==OPT_BRIGHTNESS);
+ label(4,17,"SCREEN FLASH",row==OPT_FLASH);label(21,17,level,row==OPT_FLASH);
  label(4,19,"LEFT/RIGHT    B: BACK",0);
 }
 void native_frontend_link_progress(unsigned percent){if(percent>100)percent=100;number(13,15,percent,3,0);text(16,15,"%");}
@@ -90,11 +92,11 @@ void native_frontend_show(enum NativeFrontendScreen screen,unsigned selection,co
   copy(title_palette,0x05000000,512);native_inflate(title_tiles,(void*)0x06000000,28864,1);native_inflate(title_maps,(void*)0x0600e000,6144,1);
   R16(0x05000000)=0; /* Transparent backdrop must not expose asset magenta. */
   R16(0x050001e2)=0x7fff;R16(0x0400000a)=0x1e01;R16(0x0400000c)=0x1d02;R16(0x0400000e)=0x1c03;display=0x0f40;
-  unsigned options=selection>=3;menu_tiles(options);
+  unsigned options=selection>=TITLE_COUNT;menu_tiles(options);
   native_title_colors(title_palette,(volatile uint16_t*)0x05000000);
   if(options)for(unsigned y=9;y<20;y++)label(0,y,"                              ",0);
   else{label(4,19,"(C)1996 NAZCA CORPORATION",0);version_label();}
-  native_frontend_menu(selection%3,options);
+  native_frontend_menu(native_menu_row(selection),options);
   if(detail&&!options)text(10,15,"2P LINK OK");
   break;
  }

@@ -1,5 +1,7 @@
 # Metal Slug GBA 0.9.2 — local ROM builder
 
+**Unreleased** — OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
+
 **0.9.2 Recovery R1** restores the title menu and options. Choose 1P START for Marco or 2P START for Tarma. OPTION changes auto fire, brightness (1–5) and screen flash (OFF, LOW, FULL). Defaults are OFF, 1 and LOW. See [recovery notes](RECOVERY.md).
 
 [![Metal Slug GBA showcase — watch on YouTube](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)

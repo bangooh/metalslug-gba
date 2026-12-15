@@ -1,5 +1,7 @@
 # Metal Slug GBA 0.9.2 — 원본 파일 기반 로컬 빌더
 
+**다음 버전** — OPTION → DIFFICULTY에서 좌우 또는 A로 LEVEL 1~8을 선택합니다. 기본값과 데모 난이도는 LEVEL 4입니다. 링크 플레이에서는 호스트 설정을 따릅니다. 오토파이어를 켜면 하단의 난이도 자리에 Auto fire가 표시됩니다.
+
 **0.9.2 복원 테스트 빌드**에서 1P START는 마르코, 2P START는 타마로 시작합니다. OPTION에서 오토파이어, 밝기(1~5), 화면 플래시(OFF, LOW, FULL)를 조절할 수 있습니다. 기본값은 OFF, 1, LOW입니다. [복원 및 검증 기록](RECOVERY.md)
 
 [![Metal Slug GBA 소개 영상 — 클릭하여 YouTube에서 보기](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)

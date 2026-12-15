@@ -31,7 +31,7 @@ uint16_t native_link_crc(const uint16_t*,unsigned);
 int native_link_init(struct NativeLink*,unsigned slot,const struct NativeLinkConfig*);
 int native_link_config(struct NativeLinkConfig*,const struct NativeSessionConfig*,const struct SourceRng*,uint32_t epoch);
 /* Master only, while idle. Call with serial IRQs excluded. */
-int native_link_select_character(struct NativeLink*,unsigned character);
+int native_link_select_game(struct NativeLink*,unsigned character,unsigned difficulty);
 int native_link_start(struct NativeLink*);
 unsigned native_link_packet(const struct NativeLink*,uint16_t out[NLINK_WORDS]);
 int native_link_receive(struct NativeLink*,const uint16_t*,unsigned words);
