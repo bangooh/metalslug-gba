@@ -1,8 +1,8 @@
-# Metal Slug GBA 0.9.2 — local ROM builder
+# Metal Slug GBA 0.9.3 — local ROM builder
 
-**Unreleased** — OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
+[**v0.9.3 release notes**](docs/releases/0.9.3.md) — OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
 
-**0.9.2 Recovery R1** restores the title menu and options. Choose 1P START for Marco or 2P START for Tarma. OPTION changes auto fire, brightness (1–5) and screen flash (OFF, LOW, FULL). Defaults are OFF, 1 and LOW. See [recovery notes](RECOVERY.md).
+Choose 1P START for Marco or 2P START for Tarma. OPTION also changes auto fire, brightness (1–5) and screen flash (OFF, LOW, FULL). These three settings default to OFF, 1 and LOW. See [recovery notes](RECOVERY.md).
 
 [![Metal Slug GBA showcase — watch on YouTube](https://i.ytimg.com/vi/mw27wIs_3OQ/hqdefault.jpg)](https://youtu.be/mw27wIs_3OQ)
 
@@ -76,17 +76,11 @@ The builder checks the original input hashes before conversion. Required ZIP mem
 
 After installing dependencies, conversion and compilation run without network downloads. Allow several GB of disk space and several minutes. `.work/input` stages your local ROM members and the bundled decoders; it is not an external checkout.
 
-Output: `dist/metal-slug-gba-native-v0.9.2.gba`
+Output: `dist/metal-slug-gba-native-v0.9.3.gba`
 
 ## Verification
 
-The standalone build is checked from an empty output tree, using only repository
-files and the two original ZIPs. See [audit/standalone-build.json](audit/standalone-build.json)
-for the tested compiler, output hash, comparison scope and limitations.
-
-This branch contains the **0.9.2 recovery build**. Matching version
-text alone does not establish link compatibility with an older cartridge.
-Compilation is not a hardware or complete gameplay test.
+Host tests used temporary data for menu, HUD and link checks. A full 0.9.3 ROM build and hardware tests are pending. Use the same build on both consoles for link play. The [standalone build audit](audit/standalone-build.json) covers 0.9.0 only.
 
 ## Rights and credits
 

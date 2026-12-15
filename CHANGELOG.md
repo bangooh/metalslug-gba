@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.3](docs/releases/0.9.3.md)
+
+- Add eight difficulty levels for Marco and Tarma. Keep LEVEL 4 as the default and for demos.
+- Synchronize difficulty with the link host and display the level when auto fire is off.
+
 ## 0.9.2 Recovery R1 (test build)
 
 - Restore Marco, Tarma and OPTION entries on the title screen.

@@ -28,7 +28,7 @@ static char glyph(unsigned value){
 /* Small version label for the title's lower-left corner: a 3x5 pixel face
  * (narrower than the 8x8 HUD font), drawn into three spare BG0 tiles after
  * the 96 font tiles and shown with the font's white (bank 15, index 1). */
-#define NATIVE_VERSION_LABEL "V 0.9.2"
+#define NATIVE_VERSION_LABEL "V 0.9.3"
 static void version_label(void){
  static const uint8_t glyphs[][5]={ /* rows, bit2 = leftmost column */
   {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,1,2,2},{7,5,7,5,7},{7,5,7,1,7},
