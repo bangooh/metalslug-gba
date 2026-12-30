@@ -217,6 +217,9 @@ static inline __attribute__((always_inline)) void copy_state(struct NativePalett
  *dst=*src;
 #endif
 }
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 int native_palette_capture(struct NativePaletteWorld*p,struct EntityRef owner,uint16_t source,uint8_t flags,unsigned fixed_slot,struct NativePaletteCapture*c){
  if(!p||p->fault||!c||!p->world)return 0;
  const struct NativePaletteState*state;
@@ -229,6 +232,9 @@ int native_palette_capture(struct NativePaletteWorld*p,struct EntityRef owner,ui
   * overwriting that RGB with a second complete state copy for every DRAW. */
  copy_state(&c->state,state);c->owner=owner;c->slot=(uint16_t)fixed_slot;c->fixed=fixed_slot!=65535;return 1;
 }
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 int native_palette_resolve_capture(struct NativePaletteWorld*p,struct NativePaletteCapture*c){
  if(!p||p->fault||!c||!c->state.valid)return 0;
  if(c->fixed){if(!native_palette_slot(p,c->slot))return fail(p);copy_state(&c->state,&p->slots[c->slot]);return 1;}

@@ -32,6 +32,41 @@ static int target(struct HitScene*s,struct NativeEntity*e,struct HitActor*a,cons
 static int fixed(struct HitScene*s,struct EntityRef ref,struct HitActor*a,const struct HitAttack*attack,struct HitActor**selected){
  return target(s,entity_get(s->entities,ref),a,attack,selected);
 }
+/* Same signed 16-bit endpoints as hit_pair. Only reject a single
+ * defense, before entering the full damage/filter path. */
+struct AttackSpan {int16_t lo,hi;};
+static inline struct AttackSpan attack_span(const struct HitActor*a,const struct HitAttack*h){
+ int lo=h->rect.left,hi=h->rect.right;
+ if(!h->shape)hi=lo;
+ else if(a->flip&1){int t=lo;lo=-hi;hi=-t;}
+ return (struct AttackSpan){(int16_t)(a->x+lo),(int16_t)(a->x+hi)};
+}
+static inline int outside(struct AttackSpan span,const struct HitActor*b,const struct HitRect*r){
+ int left=(b->flip&1)?-r->right:r->left;
+ int right=(b->flip&1)?-r->left:r->right;
+ return (int16_t)(b->x+left)>span.hi||
+        span.lo>(int16_t)(b->x+right);
+}
+/* Eight 32-pixel X cells hashed modulo 256 pixels. Wrapped, oversized or
+ * reversed ranges conservatively occupy all bins. All overlaps still use
+ * hit_pair, with the original order and inclusive signed 16-bit endpoints. */
+static inline unsigned x_cells(int lo,int hi){
+ unsigned cell=(unsigned)(lo>>5)&7;
+ if((lo>>5)==(hi>>5))return 1u<<cell;
+ if((lo>>5)+1==(hi>>5))return (1u<<cell)|(1u<<((cell+1)&7));
+ return 255;
+}
+static unsigned defense_cells(const struct WeaponActor*q){
+ if(q->defense_count!=1)return 255;
+ const struct HitRect*r=&q->defense->rect;
+ int l=q->hit.flip&1?-r->right:r->left,h=q->hit.flip&1?-r->left:r->right;
+ return x_cells((int16_t)(q->hit.x+l),(int16_t)(q->hit.x+h));
+}
+_Static_assert(ENTITY_CAPACITY<=256,"compact defender index");
+/* Runs in resident fast RAM in all presentations, outside the overlays. */
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 static int descendants(struct HitScene*s,struct EntityRef ref,struct HitActor*a,const struct HitAttack*attack,struct HitActor**selected){
  /* $028930 gates only groups 3/4. Attack header byte 6 bypasses the gate. */
  if(!attack->offscreen){
@@ -41,30 +76,95 @@ static int descendants(struct HitScene*s,struct EntityRef ref,struct HitActor*a,
  if(a->flags&2)return 1;
  struct NativeEntity*root=entity_get(s->entities,ref);if(!root)return fail(s,2);
  unsigned index=root->next;
- for(unsigned budget=0;index&&s->entities->nodes[index].depth>root->depth;budget++){
-  if(budget>=ENTITY_CAPACITY)return fail(s,3);
-  struct NativeEntity*e=&s->entities->nodes[index];uint16_t generation=e->generation;
-  /* The enemy group is the common traversal in explosions. Keep
-   * coordinate publication for ordinary actors, including unarmed ones.
-   * Inert FX have no callbacks, so skip their entire target dispatch. */
-  if(e->kind==ENTITY_ENEMY){
-   struct WeaponActor*q=&e->payload.enemy.actor;
-   if((e->processing&ENTITY_PROCESS_FX)&&(!q->defense||!q->defense_count)){
-    if(!e->active)return fail(s,4);
-    index=e->next;continue;
+ /* Reuse the attack bounds only between callbacks. */
+ struct AttackSpan span=attack_span(a,attack);
+ /* Keep a single base and depth through runs of misses. Damage handlers
+  * and fallback resolvers may change the list, so reload after either. */
+ struct NativeEntity*nodes=s->entities->nodes;
+ unsigned depth=root->depth;
+ struct EntityPool*p=s->entities;
+ /* Only use a completed miss, after every actor position was published.
+  * For a potential hit, resume at the first candidate in source order.
+  * Never retain a partial list across a callback or projectile movement. */
+ struct NativeEntity*tail=0;unsigned cells=0;
+ if(attack->group==3&&p->shot_sweep){
+  if(p->shot_sweep==2){
+   if(!(x_cells(span.lo,span.hi)&p->shot_cells))return 1;
+   index=root->next_defender;
+   while(index){
+    struct NativeEntity*e=&nodes[index];struct WeaponActor*q=(struct WeaponActor*)&e->payload;
+    if(q->defense_count!=1||!outside(span,&q->hit,&q->defense->rect)){
+     /* X overlap alone does not invalidate a list. A miss after
+      * filtering or testing Y never invokes the damage callback. */
+     uint16_t generation=e->generation;
+     p->shot_sweep=1;
+     enum HitResult result=hit_pair(a,attack,&q->hit,q->defense,q->defense_count,s->damage,s->world);
+     if(result!=HIT_MISS){
+      if(selected)*selected=&q->hit;
+      if(a->flags&2)return 1;
+      if(e->generation!=generation||!e->active)return fail(s,4);
+      nodes=s->entities->nodes;depth=root->depth;
+      span=attack_span(a,attack);index=e->next;
+      break;
+     }
+     p->shot_sweep=2;
+    }
+    index=e->next_defender;
    }
+   if(!index)return 1;
+  }else tail=root;
+ }
+ for(unsigned budget=0;index;budget++){
+  struct NativeEntity*e=&nodes[index];
+#if defined(__thumb__) && defined(__GNUC__)
+  /* Thumb-1 otherwise repeatedly expands index * sizeof(NativeEntity). */
+  __asm__("" : "+r"(e));
+#endif
+  if(e->depth<=depth)break;
+  if(budget>=ENTITY_CAPACITY)return fail(s,3);
+  unsigned kind=e->kind;
+  if(kind>=ENTITY_PROJECTILE&&kind<=ENTITY_ENEMY&&kind!=ENTITY_SLUG){
+   /* All inline weapon actors share the same prefix. Do not elide
+    * position publication for unarmed actors except inert enemy FX. */
+   struct WeaponActor*q=(struct WeaponActor*)&e->payload;
+   const struct HitDefense*d=q->defense;
+   unsigned count=q->defense_count;
+   if(kind==ENTITY_ENEMY&&(e->processing&ENTITY_PROCESS_FX)&&(!d||!count))goto advance;
    q->hit.x=(int16_t)(q->transform.x>>8);
    q->hit.y=transform_y_up(&q->transform);q->hit.flip=q->transform.facing;
-   if(q->defense&&q->defense_count&&!(q->hit.flags&8)){
-    enum HitResult hit=hit_pair(a,attack,&q->hit,q->defense,q->defense_count,s->damage,s->world);
-    if(hit!=HIT_MISS&&selected)*selected=&q->hit;
+   if(kind==ENTITY_PROJECTILE)tail=0;
+   if(!d||!count||(q->hit.flags&8)){
+    if(a==&q->hit)span=attack_span(a,attack);
+    goto advance;
    }
-  }else if(!target(s,e,a,attack,selected))return 0;
-  if(a->flags&2)return 1;
-  /* Source damage handlers mark targets for their own next tick. Recycling
-   * a target synchronously here would invalidate the original traversal. */
-  if(!e->active||e->generation!=generation)return fail(s,4);
+   if(tail){
+    tail->next_defender=(uint8_t)index;tail=e;
+    if(cells!=255)cells|=defense_cells(q);
+   }
+   if(a==&q->hit){span=attack_span(a,attack);goto advance;}
+   if(count==1&&outside(span,&q->hit,&d->rect))goto advance;
+   uint16_t generation=e->generation;
+   enum HitResult hit=hit_pair(a,attack,&q->hit,d,count,s->damage,s->world);
+   if(hit==HIT_MISS)goto advance;
+   tail=0;if(selected)*selected=&q->hit;
+   if(a->flags&2)return 1;
+   if(e->generation!=generation)return fail(s,4);
+  }else if(kind==ENTITY_GROUP||kind==ENTITY_TERRAIN_CONTACT||kind==ENTITY_MISSION){
+   goto advance;
+  }else{
+   uint16_t generation=e->generation;
+   tail=0;if(!target(s,e,a,attack,selected))return 0;
+   if(a->flags&2)return 1;
+   if(e->generation!=generation)return fail(s,4);
+  }
+  nodes=s->entities->nodes;depth=root->depth;
+  span=attack_span(a,attack);
+advance:
+  if(!e->active)return fail(s,4);
   index=e->next;
+ }
+ if(tail&&p->shot_sweep==1){
+  tail->next_defender=0;p->shot_cells=(uint8_t)cells;p->shot_sweep=2;
  }
  return 1;
 }

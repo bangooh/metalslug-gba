@@ -102,7 +102,7 @@ FIX_ROM int native_fixed_fallback(struct NativeFixedObjects*f,struct NativeObjec
  for(unsigned i=0;i<128;i++)f->entry_banks[i]=entry_banks[i];
  metadata(f)->packed_dirty=65535;f->upload_pending=1;f->suffix=2;return ok;
 }
-static __attribute__((section(".m1hot"),noinline,long_call)) int update_colors(struct NativeFixedObjects*f,const struct NativePaletteWorld*p){
+static FIX_ROM int update_colors(struct NativeFixedObjects*f,const struct NativePaletteWorld*p){
  struct FixedCache*c=metadata(f);unsigned seen=0;
  for(unsigned i=0;i<c->count;i++){
   unsigned bank=f->entry_banks[i],hardware=c->entries[i].tile>>12;if(seen&(1u<<hardware))continue;seen|=1u<<hardware;
@@ -142,7 +142,7 @@ static FIX_ROM unsigned extend_bank(struct NativeFixedObjects*f,unsigned source,
  /* The packed span moved when source geometry grew. Rebuild every copy. */
  for(unsigned j=0;j<4;j++)c->compact_dirty[j]=0xffffffffu;c->packed_dirty=65535;return i;
 }
-static __attribute__((section(".m1hot"),noinline,long_call)) int patch_text(struct NativeFixedObjects*f,const struct NativeTileVideo*v,int tracked){
+static FIX_ROM int patch_text(struct NativeFixedObjects*f,const struct NativeTileVideo*v,int tracked){
  struct FixedCache*c=metadata(f);uint8_t changed[128]={0};
  for(unsigned x=0;x<40;x++){
  unsigned mask=tracked?(v->fixed_dirty[x]>>2)&0x0fffffffu:0x0fffffffu;
@@ -226,7 +226,7 @@ static FIX_ROM int cache_fixed(struct NativeFixedObjects*f,struct NativeObjectFr
  for(unsigned i=0;i<o->count;i++){c->entries[i].attr0=o->objects[i].attr0;c->entries[i].attr1=o->objects[i].attr1;c->entries[i].tile=o->objects[i].attr2;c->entries[i].count=o->uploads[i].count;c->entries[i].used=pixel_mask(o->uploads[i].pixels,o->uploads[i].count*32u);}
  f->revision=v->fixed_revision;f->cached=1;f->bottom_clean=0;return 1;
 }
-static __attribute__((section(".m1hot"),noinline,long_call)) int refresh_fixed(struct NativeFixedObjects*f,const struct NativeTileVideo*v,const struct NativePaletteWorld*p){
+static FIX_ROM int refresh_fixed(struct NativeFixedObjects*f,const struct NativeTileVideo*v,const struct NativePaletteWorld*p){
  struct FixedCache*c=metadata(f);
  if(f->cached&&f->revision!=v->fixed_revision){
   /* Source HUD code clears and rewrites unchanged glyphs in one tick.
@@ -293,7 +293,7 @@ static void repair_bottom(struct NativeFixedObjects*f,const struct NativeTileVid
 }
 
 /* M1 needs the cached geometry and colors, not an intermediate OAM frame. */
-__attribute__((section(".m1hot"),noinline,long_call)) int native_fixed_refresh(struct NativeFixedObjects*f,struct NativeObjectFrame*o,const struct NativeTileVideo*v,const struct NativePaletteWorld*p){
+FIX_ROM int native_fixed_refresh(struct NativeFixedObjects*f,struct NativeObjectFrame*o,const struct NativeTileVideo*v,const struct NativePaletteWorld*p){
  if(refresh_fixed(f,v,p)){
   /* v171: bottom entries are a pure function of FIX rows 17..29, which the
    * text snapshot (rows 2..29) mirrors. The source rewrites unchanged
@@ -377,7 +377,7 @@ FIX_SUFFIX __attribute__((long_call)) int native_fixed_suffix(struct NativeFixed
 
 /* One OBJ palette for the M1 HUD leaves fifteen banks for gameplay.
  * Geometry stays cached; only changed glyphs or colour mappings are packed. */
-__attribute__((section(".m1hot"),noinline,long_call)) int native_fixed_compact(struct NativeFixedObjects*f,struct NativeObjectFrame*o){
+FIX_ROM int native_fixed_compact(struct NativeFixedObjects*f,struct NativeObjectFrame*o){
  /* Keep the HUD pale yellow exact in the compact path; the nearby gray
   * remains represented by RGB555(16,16,16). */
  static const uint16_t colors[16]={0,0,32767,1023,31,16,992,31744,32736,25368,12684,528,16912,31775,511,16383};

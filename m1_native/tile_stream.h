@@ -22,5 +22,7 @@ int m1_stream_plan(struct M1TileStream*, const uint16_t*, unsigned count);
 /* Unique nonzero IDs already collected while checking the layer groups,
  * stored in uploads[0..count).rom_tile. Shares the same residency policy. */
 int m1_stream_plan_unique(struct M1TileStream*, unsigned count);
+/* Requires a verified free-slot count, excluding tile zero. */
+int m1_stream_plan_live_fit(struct M1TileStream*,const uint32_t live[32],unsigned needed);
 int m1_stream_plan_live(struct M1TileStream*,const uint32_t live[32],unsigned needed);
 #endif

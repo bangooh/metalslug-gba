@@ -61,7 +61,9 @@ struct State {int16_t stab_x[4],stab_y[4],true_x[4],true_y[4];int8_t dir_x[4],di
   * counts kept in the (m1-unused) legacy hash; valid after an unculled plan. */
  uint32_t live[2][32];uint16_t nz[2];uint8_t delta_valid,delta_groups,rc_pending,patch_overflow;
  /* Cells changed by patch_cached since the last prepare (world cell coords). */
- uint16_t patch_count;int16_t patch_x[256],patch_y[256];uint8_t patch_layer[256];};
+ uint16_t patch_count;int16_t patch_x[256],patch_y[256];uint8_t patch_layer[256];
+ /* Rebuilt alongside the refs. Scratch in the existing legacy tile arena. */
+ uint32_t animation_cells[4][21];};
 _Static_assert(sizeof(struct State)<=sizeof(((struct NativeBackgroundFrame*)0)->tiles),"M1 replaces legacy pixel staging");
 static struct State*state(struct NativeVideo*v){return (struct State*)v->backgrounds.tiles;}
 /* Legacy 8bpp cache fields are unused while bg4_replanned (M1..M6). */
@@ -312,10 +314,23 @@ static int patch_cached(struct NativeVideo*v,unsigned id,unsigned plane,unsigned
 }
 static __attribute__((noinline)) /* v170: ROM, cold */ int viewport_region(struct NativeVideo*v,unsigned layer,const struct History*h,int ox,int oy,int rx,int ry,int rw,int rh){
  const struct M1Image*m=&assets->images[h->image];uint16_t*out=v->backgrounds.maps[layer];
- for(int y=ry;y<ry+rh;y++)for(int x=rx;x<rx+rw;x++){
-  int xx=ox+x,yy=oy+y;
-  if(assets->repeat_x_mask&(1u<<h->image)){int start=(m->origin_x+7)/8;int phase=(xx-start)%48;if(phase<0)phase+=48;xx=start+phase;}
-  out[y*31+x]=xx>=0&&yy>=0&&xx<m->width&&yy<m->height?assets->maps[(assets->map_rows?assets->map_rows[m->offset+yy]:m->offset+yy*m->width)+xx]:0;
+ /* Split the visible source span at the repeat boundary only once.
+  * A 31-cell viewport can cross the 48-cell repeat seam at most once.
+  * Leave terrain patches in world coordinates below. */
+ int xx=ox+rx,first=rw,start=0;
+ if(assets->repeat_x_mask&(1u<<h->image)){
+  start=(m->origin_x+7)/8;
+  int phase=(xx-start)%48;if(phase<0)phase+=48;
+  xx=start+phase;if(first>48-phase)first=48-phase;
+ }
+ const uint16_t*maps=assets->maps;const uint32_t*rows=assets->map_rows;
+ for(int y=ry;y<ry+rh;y++){
+  int yy=oy+y;uint16_t*d=out+y*31+rx;
+  if((unsigned)yy>=m->height){for(int i=0;i<rw;i++)d[i]=0;continue;}
+  const uint16_t*row=maps+(rows?rows[m->offset+yy]:m->offset+yy*m->width);
+  if(rw==1){*d=(unsigned)xx<m->width?row[xx]:0;continue;}
+  for(int i=0;i<first;i++)d[i]=(unsigned)(xx+i)<m->width?row[xx+i]:0;
+  for(int i=first;i<rw;i++)d[i]=(unsigned)(start+i-first)<m->width?row[start+i-first]:0;
  }
  for(unsigned i=0;i<h->count;i++){
   const struct M1Patch*p=&assets->patches[h->patches[i]];
@@ -333,11 +348,23 @@ static int viewport(struct NativeVideo*v,unsigned layer,const struct History*h,i
 static __attribute__((noinline)) /* v170: ROM, cold */ int shift_viewport(struct NativeVideo*v,unsigned layer,const struct History*h,int ox,int oy,int dx,int dy){
  if(dx<=-31||dx>=31||dy<=-21||dy>=21)return viewport(v,layer,h,ox,oy);
  uint16_t*map=v->backgrounds.maps[layer];
- int x0=dx<0?-dx:0,x1=dx>0?31-dx:31,y0=dy<0?-dy:0,y1=dy>0?21-dy:21;
- for(int k=y0;k<y1;k++){
-  int y=dy<0?y1-1-(k-y0):k;uint16_t*dst=map+y*31;const uint16_t*src=map+(y+dy)*31;
-  if(dx<0){for(int x=x1-1;x>=x0;x--)dst[x]=src[x+dx];}
-  else{for(int x=x0;x<x1;x++)dst[x]=src[x+dx];}
+ /* Every retained cell has the same linear displacement. Move the
+  * contiguous span in overlap-safe order. Padding between retained rows
+  * lies in the newly exposed strips and is replaced below. */
+ int distance=dy*31+dx;
+ if(distance>0){
+  int n=651-distance;const uint16_t*src=map+distance;
+  int k=0;
+  for(;k+4<=n;k+=4){
+   map[k]=src[k];map[k+1]=src[k+1];map[k+2]=src[k+2];map[k+3]=src[k+3];
+  }
+  for(;k<n;k++)map[k]=src[k];
+ }else if(distance<0){
+  int k=651+distance;uint16_t*dst=map-distance;
+  for(;k>=4;k-=4){
+   dst[k-1]=map[k-1];dst[k-2]=map[k-2];dst[k-3]=map[k-3];dst[k-4]=map[k-4];
+  }
+  while(k){k--;dst[k]=map[k];}
  }
  int top=dy<0?-dy:0,bottom=dy>0?21-dy:21;
  if(dy<0&&!viewport_region(v,layer,h,ox,oy,0,0,31,-dy))return 0;
@@ -373,7 +400,7 @@ static __attribute__((noinline)) /* v170: ROM, cold */ void occlude(struct M1Map
  * Repeated refs within a layer row-run skip the ROM id lookup. Same result
  * and upload order as the full-clear version. */
 /* perf: only the full-plan fallback uses this now; ROM. */
-static __attribute__((noinline)) int group_fits(struct State*s,unsigned mask){
+static __attribute__((noinline)) int group_fits(struct State*s,unsigned mask,unsigned *failed){
  unsigned counts[2]={1,1};
  for(unsigned g=0;g<2;g++){struct M1TileStream*t=&s->stream[g];if(t->requested_dirty){for(unsigned i=0;i<M1_ROM_TILES/32;i++)((uint32_t*)t->requested)[i]=0;t->requested_dirty=0;}t->requested[0]=1;}
  int fits=1;
@@ -385,17 +412,33 @@ static __attribute__((noinline)) int group_fits(struct State*s,unsigned mask){
    unsigned id=assets->ids4[ref];uint8_t*b=&req[id>>3];unsigned bit=1u<<(id&7);
    if(!(*b&bit)){*b|=bit;if(++n>cap){n--;*b&=~bit;fits=0;break;}t->uploads[n-2].rom_tile=id;}
   }
+  /* Every assignment retaining the overflowing subset in this bank
+   * must also overflow. There are at most four layers. */
+  if(!fits&&failed){
+   unsigned subset=(g?mask:~mask)&((1u<<(l+1))-1);
+   for(unsigned m=0;m<(1u<<s->frame.layers);m++)
+    if(((g?m:~m)&subset)==subset)*failed|=1u<<m;
+  }
   counts[g]=n;
  }
  for(unsigned g=0;g<2;g++){struct M1TileStream*t=&s->stream[g];
-  for(unsigned i=0;i+1<counts[g];i++){unsigned id=t->uploads[i].rom_tile;t->requested[id>>3]&=~(1u<<(id&7));}
-  t->requested[0]&=~1u;
+  /* Every bit in this scratch set is ours. Clear whole touched words
+   * instead of rereading each byte and masking individual bits. */
+  uint32_t*words=(uint32_t*)t->requested;
+  if(counts[g]>192){
+   for(unsigned i=0;i<M1_ROM_TILES/32;i+=8)
+    words[i]=words[i+1]=words[i+2]=words[i+3]=words[i+4]=words[i+5]=words[i+6]=words[i+7]=0;
+  }else{
+   words[0]=0;
+   for(unsigned i=0;i+1<counts[g];i++)words[t->uploads[i].rom_tile>>5]=0;
+  }
   if(fits)t->upload_count=counts[g]-1;}
  return fits;
 }
-static int groups(struct State*s){
- if(group_fits(s,s->groups))return 1;
- for(unsigned mask=0;mask<(1u<<s->frame.layers);mask++)if(group_fits(s,mask)){s->groups=mask;return 1;}return 0;
+static __attribute__((noinline)) int groups(struct State*s){
+ unsigned failed=0;
+ if(group_fits(s,s->groups,&failed))return 1;
+ for(unsigned mask=0;mask<(1u<<s->frame.layers);mask++)if(!(failed&(1u<<mask))&&group_fits(s,mask,&failed)){s->groups=mask;return 1;}return 0;
 }
 /* A scrolling ring map keeps its overlapping cells in their hardware slots.
  * Visit only the exposed rectangles, rather than testing all 651 cells of
@@ -432,19 +475,32 @@ static __attribute__((noinline)) unsigned animate_refs155(struct State*s,unsigne
  unsigned image=s->history[s->cache_plane[layer]].image;
  const struct M1Image*m=&assets->images[image];
  const struct AutoSet158*set=&auto_sets158[assets-cartridges];const struct AutoRowSet*rows=&auto_row_sets[assets-cartridges];unsigned active=0;
- for(int y=0;y<21;y++){
-  int yy=s->cache_y[layer]+y;if(yy<0||yy>=m->height)continue;
+ /* A sorted, unique entry per source cell. The shared mask is consumed
+  * only on a phase flip, after these refs have just been rebuilt. */
+ uint32_t*changed=s->animation_cells[layer];
+ for(int y=0;y<21;y++)changed[y]=0;
+ int oy=s->cache_y[layer],begin=oy<0?-oy:0,end_y=m->height-oy;
+ if(end_y>21)end_y=21;
+ if(begin>=end_y)return 0;
+ const uint16_t*bounds=rows->rows+rows->images[image];
+ if(bounds[oy+begin]==bounds[oy+end_y])return 0;
+ for(int y=begin;y<end_y;y++){
+  int yy=oy+y;unsigned start_index=bounds[yy],limit=bounds[yy+1];
+  if(start_index==limit)continue;
   for(int x=0;x<31;){
    int xx=s->cache_x[layer]+x,end=31;
    if(assets->repeat_x_mask&(1u<<image)){int start=(m->origin_x+7)/8;int wrapped=(xx-start)%48;if(wrapped<0)wrapped+=48;xx=start+wrapped;if(end>x+48-wrapped)end=x+48-wrapped;}
    if(xx<0){int skip=-xx;if(skip>end-x)skip=end-x;x+=skip;continue;}
    if(xx>=m->width){x=end;continue;}
    if(end>x+(int)m->width-xx)end=x+m->width-xx;
-   unsigned first=(image<<24)+yy*m->width+xx,last=first+end-x,lo=rows->rows[rows->images[image]+yy],limit=rows->rows[rows->images[image]+yy+1],hi=limit;
+   unsigned first=(image<<24)+yy*m->width+xx,last=first+end-x,lo=start_index,hi=limit;
    while(lo<hi){unsigned mid=(lo+hi)/2;if(set->data[mid].key<first)lo=mid+1;else hi=mid;}
    for(;lo<limit&&set->data[lo].key<last;lo++){
-    const struct AutoTile158*a=&set->data[lo];unsigned at=layer*651+y*31+x+a->key-first;
-    if(s->frame.refs[at]==a->base){s->frame.refs[at]=a->phase[phase];active=1;}
+    const struct AutoTile158*a=&set->data[lo];unsigned col=x+a->key-first,at=layer*651+y*31+col;
+    if(s->frame.refs[at]==a->base){
+     s->frame.refs[at]=a->phase[phase];active=1;
+     if(a->phase[0]!=a->phase[1])changed[y]|=1u<<col;
+    }
    }
    x=end;
   }
@@ -456,37 +512,50 @@ static __attribute__((noinline)) unsigned animation_tick155(struct NativeVideo*v
  unsigned dirty=s->animation_phase!=phase?s->animation_layers:0;
  s->animation_phase=phase;return dirty;
 }
+/* Each 31x21 layer has an odd length. Use aligned blocks only when
+ * both pointers permit them, never loading across the layer boundary. */
+static __attribute__((noinline)) void copy_refs(uint16_t*restrict dst,const uint16_t*restrict src){
+ unsigned n=651;
+ if((((uintptr_t)src^(uintptr_t)dst)&2)==0){
+  if((uintptr_t)src&2){*dst++=*src++;n--;}
+  typedef uint32_t Word __attribute__((may_alias));
+  while(n>=8){
+   Word*d=(Word*)(void*)dst;const Word*p=(const Word*)(const void*)src;
+   d[0]=p[0];d[1]=p[1];d[2]=p[2];d[3]=p[3];
+   dst+=8;src+=8;n-=8;
+  }
+ }else while(n>=4){
+  dst[0]=src[0];dst[1]=src[1];dst[2]=src[2];dst[3]=src[3];
+  dst+=4;src+=4;n-=4;
+ }
+ while(n--)*dst++=*src++;
+}
 static __attribute__((noinline)) void animation_refs155(struct NativeVideo*v,struct State*s,unsigned count){
- struct M1MapFrame*f=&s->frame;unsigned n=0;
- for(unsigned l=0;l<count;l++)for(unsigned i=0;i<651;i++)f->refs[n++]=v->backgrounds.maps[l][i];
+ struct M1MapFrame*f=&s->frame;
+ for(unsigned l=0;l<count;l++)copy_refs(f->refs+l*651,v->backgrounds.maps[l]);
  s->animation_layers=0;
  for(unsigned l=0;l<count;l++)if(animate_refs155(s,l,s->animation_phase))s->animation_layers|=1u<<l;
 }
-static __attribute__((noinline)) void map_changed_animation(struct State*s,struct NativeVideo*v,unsigned l){
- unsigned image=s->history[s->cache_plane[l]].image;const struct M1Image*m=&assets->images[image];
- const struct AutoSet158*set=&auto_sets158[assets-cartridges];const struct AutoRowSet*rows=&auto_row_sets[assets-cartridges];
+static __attribute__((noinline)) void map_changed_animation(struct State*s,unsigned l){
  for(unsigned y=0;y<21;y++){
-  int yy=s->cache_y[l]+y;if(yy<0||yy>=m->height)continue;
-  for(unsigned x=0;x<31;){int xx=s->cache_x[l]+x;unsigned end=31;
-   if(assets->repeat_x_mask&(1u<<image)){int start=(m->origin_x+7)/8,wrapped=(xx-start)%48;if(wrapped<0)wrapped+=48;xx=start+wrapped;if(end>x+48-wrapped)end=x+48-wrapped;}
-   if(xx<0){unsigned n=-xx;if(n>end-x)n=end-x;x+=n;continue;}if(xx>=m->width){x=end;continue;}
-   if(end>x+m->width-xx)end=x+m->width-xx;
-   unsigned first=(image<<24)+yy*m->width+xx,last=first+end-x,lo=rows->rows[rows->images[image]+yy],limit=rows->rows[rows->images[image]+yy+1],hi=limit;
-   while(lo<hi){unsigned mid=(lo+hi)/2;if(set->data[mid].key<first)lo=mid+1;else hi=mid;}
-   for(;lo<limit&&set->data[lo].key<last;lo++){const struct AutoTile158*a=&set->data[lo];unsigned col=x+a->key-first;
-    if(a->phase[0]!=a->phase[1]&&v->backgrounds.maps[l][y*31+col]==a->base)map_region(s,l,col,y,col+1,y+1);
-   }x=end;
+  uint32_t bits=s->animation_cells[l][y];
+  while(bits){
+   unsigned x=fast_ctz(bits),end=x+1;bits&=bits-1;
+   /* Adjacent changes are a single contiguous run in viewport space;
+    * map_region handles the wrap at each hardware row boundary. */
+   while(bits&(1u<<end)){end++;bits&=bits-1;}
+   map_region(s,l,x,y,end,y+1);
   }
  }
 }
-static __attribute__((noinline)) void map_dirty_regions(struct State*s,struct NativeVideo*v,unsigned full,unsigned animation_dirty,const int*dxs,const int*dys){
+static __attribute__((noinline)) void map_dirty_regions(struct State*s,unsigned full,unsigned animation_dirty,const int*dxs,const int*dys){
  for(unsigned l=0;l<s->frame.layers;l++){
   int dx=dxs[l],dy=dys[l];
   if((full&(1u<<l))||dx<=-31||dx>=31||dy<=-21||dy>=21){map_region(s,l,0,0,31,21);continue;}
   unsigned top=dy<0?-dy:0,bottom=dy>0?21-dy:21;
   if(top)map_region(s,l,0,0,31,top);if(bottom<21)map_region(s,l,0,bottom,31,21);
   if(dx<0)map_region(s,l,0,top,-dx,bottom);if(dx>0)map_region(s,l,31-dx,top,31,bottom);
-  if(animation_dirty&(1u<<l))map_changed_animation(s,v,l);
+  if(animation_dirty&(1u<<l))map_changed_animation(s,l);
  }
 }
 
@@ -508,7 +577,7 @@ static inline void rc_dec(struct State*s,uint16_t*c,unsigned g,unsigned slot){if
  * (0 when counting the committed frame on a quiet tick). */
 static __attribute__((noinline)) void rc_rebuild(struct NativeVideo*v,struct State*s,const int*dxs,const int*dys){
  uint16_t(*rc)[M1_VRAM_TILES]=slot_counts(v);struct M1MapFrame*f=&s->frame;
- for(unsigned g=0;g<2;g++){for(unsigned i=0;i<M1_VRAM_TILES;i++)rc[g][i]=0;for(unsigned i=0;i<32;i++)s->live[g][i]=0;s->nz[g]=0;}
+ for(unsigned g=0;g<2;g++){for(unsigned i=0;i<M1_VRAM_TILES/2;i++)((uint32_t*)rc[g])[i]=0;for(unsigned i=0;i<32;i++)s->live[g][i]=0;s->nz[g]=0;}
  for(unsigned l=0;l<f->layers;l++){
   unsigned g=(s->groups>>l)&1;const uint16_t*map=f->maps[l];
   int px=s->cache_x[l]-(dxs?dxs[l]:0),py=s->cache_y[l]-(dys?dys[l]:0);
@@ -516,31 +585,12 @@ static __attribute__((noinline)) void rc_rebuild(struct NativeVideo*v,struct Sta
    for(unsigned x=0;x<31;x++)rc_inc(s,rc[g],g,map[row+((unsigned)(px+(int)x)&31)]&1023);}
  }
 }
-/* Cells whose ref differs between the two animation phases (as in
- * map_changed_animation). */
-static __attribute__((noinline)) void mark_animation(struct State*s,struct NativeVideo*v,unsigned l,uint32_t rows[21]){
- unsigned image=s->history[s->cache_plane[l]].image;const struct M1Image*m=&assets->images[image];
- const struct AutoSet158*set=&auto_sets158[assets-cartridges];const struct AutoRowSet*rset=&auto_row_sets[assets-cartridges];
- for(unsigned y=0;y<21;y++){
-  int yy=s->cache_y[l]+y;if(yy<0||yy>=m->height)continue;
-  for(unsigned x=0;x<31;){int xx=s->cache_x[l]+x;unsigned end=31;
-   if(assets->repeat_x_mask&(1u<<image)){int start=(m->origin_x+7)/8,wrapped=(xx-start)%48;if(wrapped<0)wrapped+=48;xx=start+wrapped;if(end>x+48-wrapped)end=x+48-wrapped;}
-   if(xx<0){unsigned n=-xx;if(n>end-x)n=end-x;x+=n;continue;}if(xx>=m->width){x=end;continue;}
-   if(end>x+m->width-xx)end=x+m->width-xx;
-   unsigned first=(image<<24)+yy*m->width+xx,last=first+end-x,lo=rset->rows[rset->images[image]+yy],limit=rset->rows[rset->images[image]+yy+1],hi=limit;
-   while(lo<hi){unsigned mid=(lo+hi)/2;if(set->data[mid].key<first)lo=mid+1;else hi=mid;}
-   for(;lo<limit&&set->data[lo].key<last;lo++){const struct AutoTile158*a=&set->data[lo];unsigned col=x+a->key-first;
-    if(a->phase[0]!=a->phase[1]&&v->backgrounds.maps[l][y*31+col]==a->base)rows[y]|=1u<<col;
-   }x=end;
-  }
- }
-}
 #ifdef M1_VERIFY
 #define MIX(x) (h=(h^(uint32_t)(x))*16777619u)
 /* Original plan inputs without touching residency: fit, ordered missing ids
  * and the pinned resident slot set. */
 static uint32_t reference_digest(struct State*s,int*fits){
- uint32_t h=2166136261u;*fits=group_fits(s,s->groups);MIX(*fits);
+ uint32_t h=2166136261u;*fits=group_fits(s,s->groups,0);MIX(*fits);
  if(*fits)for(unsigned g=0;g<2;g++){struct M1TileStream*t=&s->stream[g];uint32_t pins[32]={0};
   for(unsigned i=0;i<t->upload_count;i++){unsigned id=t->uploads[i].rom_tile,slot=m1_stream_find(t,id);if(slot!=65535)pins[slot>>5]|=1u<<(slot&31);else MIX(id);}
   MIX(0xfeed);for(unsigned i=0;i<32;i++)MIX(i?pins[i]:pins[i]&~1u);}
@@ -569,7 +619,7 @@ static __attribute__((noinline)) int delta_plan(struct NativeVideo*v,struct Stat
   * other layers keep identical refs (same maps, phase-independent). */
  unsigned touched=animation_dirty|patched;
  for(unsigned l=0;l<f->layers;l++)if(dxs[l]||dys[l]||(touched&(1u<<l))){
-  uint16_t*refs=&f->refs[l*651];const uint16_t*maps=v->backgrounds.maps[l];for(unsigned i=0;i<651;i++)refs[i]=maps[i];
+  uint16_t*refs=&f->refs[l*651];const uint16_t*maps=v->backgrounds.maps[l];copy_refs(refs,maps);
   s->animation_layers&=(uint8_t)~(1u<<l);if(animate_refs155(s,l,s->animation_phase))s->animation_layers|=(uint8_t)(1u<<l);
  }
  for(unsigned l=0;l<f->layers;l++){
@@ -589,7 +639,7 @@ static __attribute__((noinline)) int delta_plan(struct NativeVideo*v,struct Stat
    else rows[y]=dx>0?(0x7fffffffu>>(31-dx))<<(31-dx):dx<0?0x7fffffffu>>(31+dx):0;
   }
   uint32_t entering[21];for(int y=0;y<21;y++)entering[y]=rows[y];
-  if(animation_dirty&(1u<<l))mark_animation(s,v,l,rows);
+  if(animation_dirty&(1u<<l))for(int y=0;y<21;y++)rows[y]|=s->animation_cells[l][y];
   if(patched&(1u<<l))for(unsigned k=0;k<s->patch_count;k++)if(s->patch_layer[k]==l){
    int x=s->patch_x[k]-cx,y=s->patch_y[k]-cy;if(x>=0&&x<31&&y>=0&&y<21)rows[y]|=1u<<x;}
   for(int y=0;y<21;y++){uint32_t bits=rows[y];unsigned ring=((unsigned)(cy+y)&31)*32;
@@ -615,10 +665,22 @@ static __attribute__((noinline)) int delta_plan(struct NativeVideo*v,struct Stat
    clear_requests(s,n);}}
 #endif
  if(!fits)return 0;
- for(unsigned g=0;g<2;g++)if(!m1_stream_plan_live(&s->stream[g],s->live[g],needed[g]))return -1;
+ for(unsigned g=0;g<2;g++)if(!m1_stream_plan_live_fit(&s->stream[g],s->live[g],needed[g]))return -1;
  for(unsigned k=0;k<miss;k++){unsigned l=cells[k]/651,g=(s->groups>>l)&1;
   rc_inc(s,rc[g],g,m1_stream_find(&s->stream[g],assets->ids4[f->refs[cells[k]]]));}
  return 1;
+}
+static __attribute__((noinline)) void map_patched(struct State*s){
+ /* In a successful incremental plan every changed patch location is
+  * recorded, and group assignment, culling and cache identity are fixed.
+  * Revisit those cells directly instead of remapping the entire plane. */
+
+  for(unsigned k=0;k<s->patch_count;k++){
+   unsigned l=s->patch_layer[k];if(l>=s->frame.layers)continue;
+   unsigned x=s->patch_x[k]-s->cache_x[l],y=s->patch_y[k]-s->cache_y[l];
+   if(x<31&&y<21)map_region(s,l,x,y,x+1,y+1);
+  }
+
 }
 M1HOT int m1_runtime_prepare(struct NativeVideo*v){
  struct State*s=state(v);struct M1MapFrame*f=&s->frame;struct SceneRuntime*r=v->world->scene_runtime;
@@ -666,15 +728,15 @@ M1HOT int m1_runtime_prepare(struct NativeVideo*v){
   * nothing has changed since; rebuild them now, off the heavy tick. */
  if(s->rc_pending&&!old_culling&&!layout_full){rc_rebuild(v,s,delta_x,delta_y);s->delta_valid=1;s->delta_groups=s->groups;s->rc_pending=0;}
  if(!layout_full&&!s->patch_overflow&&!old_culling&&s->delta_valid&&s->groups==s->delta_groups&&!(s->pool1_scratch&&(s->groups&((1u<<f->layers)-1)))){delta=delta_plan(v,s,delta_x,delta_y,animation_dirty,patched);if(delta<0)return 0;}
- s->patch_count=0;s->patch_overflow=0;
  if(delta)m1_delta_plans++;
  else{
  m1_full_plans++;s->delta_valid=0;s->rc_pending=0;
  animation_refs155(v,s,count);
  s->culling=0;
  if(!groups(s)){
-  if(s->stream[1].capacity==512){v->hud_active=0;v->hud_blocked=1;resize_pool1(s,768);full=15;}
-  if(!groups(s)){s->culling=1;occlude(f);if(!groups(s))return 0;}
+  int resized=s->stream[1].capacity==512;
+  if(resized){v->hud_active=0;v->hud_blocked=1;resize_pool1(s,768);full=15;}
+  if(!resized||!groups(s)){s->culling=1;occlude(f);if(!groups(s))return 0;}
  }
  }
  if(v->hud_active)v->hud_blocked=0;
@@ -683,13 +745,15 @@ M1HOT int m1_runtime_prepare(struct NativeVideo*v){
   * Its old residency records must be invalidated before that block returns. */
  if(s->pool1_scratch&&(s->groups&((1u<<f->layers)-1))){
   m1_stream_init(&s->stream[1],s->stream[1].capacity);s->pool1_scratch=0;
-  if(!group_fits(s,s->groups))return 0;
+  if(!group_fits(s,s->groups,0))return 0;
  }
  for(unsigned g=0;g<2;g++)if(!m1_stream_plan_unique(&s->stream[g],s->stream[g].upload_count))return 0;
  }
  if(old_groups!=s->groups||old_culling||s->culling)full=15;
  s->planned=1;
- map_dirty_regions(s,v,full,animation_dirty,delta_x,delta_y);
+ if(delta&&patched){map_patched(s);full=0;}
+ s->patch_count=0;s->patch_overflow=0;
+ map_dirty_regions(s,full,animation_dirty,delta_x,delta_y);
  if(s->culling){s->delta_valid=0;s->rc_pending=0;}else if(!delta)s->rc_pending=1;
  v->backgrounds.ready=1;v->backgrounds.map_count=count;v->backgrounds.depth4=1;v->backgrounds.native_tiles+=count*651;v->backgrounds.count=1792;
  return 1;

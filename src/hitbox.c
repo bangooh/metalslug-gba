@@ -14,24 +14,31 @@ static void axis(const struct HitRect *rect,const struct HitActor *actor,
 /* $02876E..$028924. Inclusive edges, WORD arithmetic and the unsigned
  * intersection-center comparisons are intentional source behavior. Point
  * attacks do not mirror their local point when the attacker flips. */
+static inline int box_axis(const struct HitRect*ar,const struct HitActor*a,
+ const struct HitRect*br,const struct HitActor*b,unsigned y,int16_t*center){
+ int16_t lo,hi,c,d;
+ axis(ar,a,y,&lo,&hi);axis(br,b,y,&c,&d);
+ if(c>hi||lo>d)return 0;
+ if((uint16_t)lo<(uint16_t)c)lo=c;
+ if((uint16_t)hi>=(uint16_t)d)hi=d;
+ *center=(int16_t)((int16_t)((uint16_t)lo+(uint16_t)hi)>>1);
+ return 1;
+}
 static int overlap(const struct HitAttack *attack,const struct HitActor *actor,
  const struct HitDefense *defense,struct HitActor *target){
- int16_t center[2];
- for(unsigned y=0;y<2;y++){
-  int16_t a,b,c,d;axis(&defense->rect,target,y,&c,&d);
-  if(attack->shape==0){
-   a=(int16_t)((uint16_t)(y?attack->rect.bottom:attack->rect.left)+
-              (uint16_t)(y?actor->y:actor->x));
-   if(c>a||a>d)return 0;center[y]=a;
-  }else if(attack->shape==4){
-   axis(&attack->rect,actor,y,&a,&b);
-   if(c>b||a>d)return 0;
-   if((uint16_t)a<(uint16_t)c)a=c;
-   if((uint16_t)b>=(uint16_t)d)b=d;
-   center[y]=(int16_t)((int16_t)((uint16_t)a+(uint16_t)b)>>1);
-  }else return 0; /* converter rejects source shapes other than 0 and 4 */
- }
- target->impact_x=center[0];target->impact_y=center[1];return 1;
+ /* Resolve X first. Most projectile/target pairs miss on that axis. */
+ int16_t x,y;
+ if(attack->shape==0){
+  int16_t lo,hi;
+  x=(int16_t)((uint16_t)attack->rect.left+(uint16_t)actor->x);
+  axis(&defense->rect,target,0,&lo,&hi);if(lo>x||x>hi)return 0;
+  y=(int16_t)((uint16_t)attack->rect.bottom+(uint16_t)actor->y);
+  axis(&defense->rect,target,1,&lo,&hi);if(lo>y||y>hi)return 0;
+ }else if(attack->shape==4){
+  if(!box_axis(&attack->rect,actor,&defense->rect,target,0,&x)||
+     !box_axis(&attack->rect,actor,&defense->rect,target,1,&y))return 0;
+ }else return 0;
+ target->impact_x=x;target->impact_y=y;return 1;
 }
 static void mark(struct HitActor *actor,unsigned flags){actor->flags|=flags;actor->events|=flags;}
 /* $028576..$028708. The source score dispatcher at $051914 is surfaced as

@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include "native_link.h"
 #include "../generated/native-link-build.h"
 volatile struct NativeLinkDiagnostic native_link_diagnostic;
@@ -5,11 +6,48 @@ enum {CHECKSUM_PERIOD=10};
 enum {MAGIC=0x4d53,HELLO_WORDS=58,FRAME_WORDS=20,FAST_WORDS=8};
 #define crc native_link_crc
 uint16_t native_link_crc(const uint16_t*p,unsigned n){
- static const uint16_t table[16]={0,0x1021,0x2042,0x3063,0x4084,0x50a5,0x60c6,0x70e7,0x8108,0x9129,0xa14a,0xb16b,0xc18c,0xd1ad,0xe1ce,0xf1ef};
- uint16_t c=65535;for(unsigned i=0;i<n;i++)for(unsigned byte=0;byte<2;byte++){
-  c^=(uint16_t)((p[i]>>(byte*8))&255)<<8;
-  c=(uint16_t)((c<<4)^table[c>>12]);c=(uint16_t)((c<<4)^table[c>>12]);
- }return c;
+ /* Same CCITT polynomial and low-byte-first wire order, one lookup per byte. */
+ static const uint16_t table[256]={
+  0x0000,0x1021,0x2042,0x3063,0x4084,0x50a5,0x60c6,0x70e7,
+  0x8108,0x9129,0xa14a,0xb16b,0xc18c,0xd1ad,0xe1ce,0xf1ef,
+  0x1231,0x0210,0x3273,0x2252,0x52b5,0x4294,0x72f7,0x62d6,
+  0x9339,0x8318,0xb37b,0xa35a,0xd3bd,0xc39c,0xf3ff,0xe3de,
+  0x2462,0x3443,0x0420,0x1401,0x64e6,0x74c7,0x44a4,0x5485,
+  0xa56a,0xb54b,0x8528,0x9509,0xe5ee,0xf5cf,0xc5ac,0xd58d,
+  0x3653,0x2672,0x1611,0x0630,0x76d7,0x66f6,0x5695,0x46b4,
+  0xb75b,0xa77a,0x9719,0x8738,0xf7df,0xe7fe,0xd79d,0xc7bc,
+  0x48c4,0x58e5,0x6886,0x78a7,0x0840,0x1861,0x2802,0x3823,
+  0xc9cc,0xd9ed,0xe98e,0xf9af,0x8948,0x9969,0xa90a,0xb92b,
+  0x5af5,0x4ad4,0x7ab7,0x6a96,0x1a71,0x0a50,0x3a33,0x2a12,
+  0xdbfd,0xcbdc,0xfbbf,0xeb9e,0x9b79,0x8b58,0xbb3b,0xab1a,
+  0x6ca6,0x7c87,0x4ce4,0x5cc5,0x2c22,0x3c03,0x0c60,0x1c41,
+  0xedae,0xfd8f,0xcdec,0xddcd,0xad2a,0xbd0b,0x8d68,0x9d49,
+  0x7e97,0x6eb6,0x5ed5,0x4ef4,0x3e13,0x2e32,0x1e51,0x0e70,
+  0xff9f,0xefbe,0xdfdd,0xcffc,0xbf1b,0xaf3a,0x9f59,0x8f78,
+  0x9188,0x81a9,0xb1ca,0xa1eb,0xd10c,0xc12d,0xf14e,0xe16f,
+  0x1080,0x00a1,0x30c2,0x20e3,0x5004,0x4025,0x7046,0x6067,
+  0x83b9,0x9398,0xa3fb,0xb3da,0xc33d,0xd31c,0xe37f,0xf35e,
+  0x02b1,0x1290,0x22f3,0x32d2,0x4235,0x5214,0x6277,0x7256,
+  0xb5ea,0xa5cb,0x95a8,0x8589,0xf56e,0xe54f,0xd52c,0xc50d,
+  0x34e2,0x24c3,0x14a0,0x0481,0x7466,0x6447,0x5424,0x4405,
+  0xa7db,0xb7fa,0x8799,0x97b8,0xe75f,0xf77e,0xc71d,0xd73c,
+  0x26d3,0x36f2,0x0691,0x16b0,0x6657,0x7676,0x4615,0x5634,
+  0xd94c,0xc96d,0xf90e,0xe92f,0x99c8,0x89e9,0xb98a,0xa9ab,
+  0x5844,0x4865,0x7806,0x6827,0x18c0,0x08e1,0x3882,0x28a3,
+  0xcb7d,0xdb5c,0xeb3f,0xfb1e,0x8bf9,0x9bd8,0xabbb,0xbb9a,
+  0x4a75,0x5a54,0x6a37,0x7a16,0x0af1,0x1ad0,0x2ab3,0x3a92,
+  0xfd2e,0xed0f,0xdd6c,0xcd4d,0xbdaa,0xad8b,0x9de8,0x8dc9,
+  0x7c26,0x6c07,0x5c64,0x4c45,0x3ca2,0x2c83,0x1ce0,0x0cc1,
+  0xef1f,0xff3e,0xcf5d,0xdf7c,0xaf9b,0xbfba,0x8fd9,0x9ff8,
+  0x6e17,0x7e36,0x4e55,0x5e74,0x2e93,0x3eb2,0x0ed1,0x1ef0,
+ };
+ uint16_t c=65535;
+ for(unsigned i=0;i<n;i++){
+  unsigned w=p[i];
+  c=(uint16_t)((c<<8)^table[(c>>8)^(w&255)]);
+  c=(uint16_t)((c<<8)^table[(c>>8)^(w>>8)]);
+ }
+ return c;
 }
 static void put32(uint16_t*p,uint32_t n){p[0]=(uint16_t)n;p[1]=(uint16_t)(n>>16);}
 static uint32_t get32(const uint16_t*p){return p[0]|((uint32_t)p[1]<<16);}
@@ -57,6 +95,12 @@ void native_link_vblank(struct NativeLink*l){
 }
 unsigned native_link_packet(const struct NativeLink*l,uint16_t p[NLINK_WORDS]){
  if(!l||!p)return 0;unsigned n=l->state==NLINK_HELLO||l->state==NLINK_READY?HELLO_WORDS:FRAME_WORDS;
+ /* The peers have exchanged full build/config records by JOIN.
+  * Keep epoch, configuration hash and CRC on every control transition. */
+ if(l->state==NLINK_READY&&l->agreed&&!l->leave&&l->control>=NLCTRL_JOIN){
+  p[0]=MAGIC;p[1]=8;p[2]=NLINK_SYNC_TAG|(l->slot<<7)|(l->control<<4);
+  put32(p+3,l->config.epoch);put32(p+5,l->config_hash);p[7]=crc(p,7);return 8;
+ }
  if(n==FRAME_WORDS&&l->frame){
   n=(l->frame%CHECKSUM_PERIOD)?6:FAST_WORDS;p[0]=MAGIC;p[1]=n;
   p[2]=NLINK_PROTOCOL|l->slot<<4|(l->leave||l->state>NLINK_RUNNING)<<5|l->prepared<<6|l->received_valid<<7|(l->frame&15)<<8|(l->received_frame&15)<<12;
@@ -80,23 +124,34 @@ int native_link_receive(struct NativeLink*l,const uint16_t*p,unsigned n){
  if(n==11&&p[0]==MAGIC&&p[1]==n&&p[2]==NLINK_BULK_ACK){
   if(!l->slot&&l->control==NLCTRL_STREAM&&get32(p+3)==l->config.epoch&&crc(p,n-1)==p[n-1]){l->peer_control=NLCTRL_STREAM;l->age=0;}return 1;
  }
- uint16_t expanded[FRAME_WORDS];int checked=0;
+ if(n==8&&(p[2]&0xff0f)==NLINK_SYNC_TAG){
+  unsigned op=(p[2]>>4)&7;
+  if(l->state!=NLINK_READY||!l->agreed||p[0]!=MAGIC||p[1]!=8||
+     ((p[2]>>7)&1)==l->slot||op<NLCTRL_JOIN||op>NLCTRL_DONE||
+     get32(p+3)!=l->config.epoch||get32(p+5)!=l->config_hash||crc(p,7)!=p[7])return 1;
+  l->peer_control=op;l->age=0;return 1;
+ }
+ uint32_t number,ack,checksum;unsigned flags,keys,extra;
  if(n==FAST_WORDS||n==6){
   if(p[0]!=MAGIC||p[1]!=n||crc(p,n-1)!=p[n-1]){l->bad_packets++;return 1;}
   /* Frame zero uses the full epoch/config packet, so compact packets can
    * only follow a completed, fingerprint-checked handshake and barrier. */
   if(!l->agreed||l->state!=NLINK_RUNNING)return 1;
   if((p[2]&15)!=NLINK_PROTOCOL)return reject(l,1,NLINK_PROTOCOL,p[2]&15);
-  for(unsigned i=0;i<FRAME_WORDS;i++)expanded[i]=0;
-  expanded[0]=MAGIC;expanded[1]=FRAME_WORDS;expanded[2]=p[2]&15;expanded[3]=(p[2]>>4)&3;
-  put32(expanded+4,l->config.epoch);put32(expanded+6,l->config_hash);
-  put32(expanded+8,l->frame+(int32_t)((((p[2]>>8)-l->frame+8)&15)-8));
-  put32(expanded+10,l->frame+(int32_t)((((p[2]>>12)-l->frame+8)&15)-8));
-  expanded[12]=(p[2]>>6)&3;expanded[13]=p[3];expanded[14]=p[4];expanded[15]=n==FAST_WORDS?p[5]:0;expanded[16]=n==FAST_WORDS?p[6]:0;expanded[17]=NLINK_RUNNING;
-  if(n!=((get32(expanded+8)%CHECKSUM_PERIOD)?6:FAST_WORDS))return reject(l,6,(get32(expanded+8)%CHECKSUM_PERIOD)?6:FAST_WORDS,n);
-  checked=1;p=expanded;n=FRAME_WORDS;
+  /* Decode straight into the common barrier fields. Compact packets
+   * have no epoch/config fields and were already CRC checked above. */
+  number=l->frame+((((p[2]>>8)-l->frame+8)&15)-8);
+  ack=l->frame+((((p[2]>>12)-l->frame+8)&15)-8);
+  unsigned expected=(number%CHECKSUM_PERIOD)?6:FAST_WORDS;
+  if(n!=expected)return reject(l,6,expected,n);
+  unsigned slot=(p[2]>>4)&1;native_link_diagnostic.peer_slot=slot;
+  if(slot==l->slot)return reject(l,2,l->slot^1,slot);
+  if(p[2]&32)return mismatch(l,NLINK_LEFT);
+  l->peer_running=1;
+  flags=(p[2]>>6)&3;keys=p[3];extra=p[4];checksum=n==FAST_WORDS?get32(p+5):0;
+  goto frame_barrier;
  }
- if((n!=HELLO_WORDS&&n!=FRAME_WORDS)||p[0]!=MAGIC||p[1]!=n||(!checked&&crc(p,n-1)!=p[n-1])){l->bad_packets++;return 1;}
+ if((n!=HELLO_WORDS&&n!=FRAME_WORDS)||p[0]!=MAGIC||p[1]!=n||crc(p,n-1)!=p[n-1]){l->bad_packets++;return 1;}
  native_link_diagnostic.peer_slot=p[3]&1;
  if(p[2]!=NLINK_PROTOCOL)return reject(l,1,NLINK_PROTOCOL,p[2]);
  if((p[3]&1)==l->slot)return reject(l,2,l->slot^1,p[3]&1);
@@ -117,16 +172,18 @@ int native_link_receive(struct NativeLink*l,const uint16_t*p,unsigned n){
  if(l->state==NLINK_HELLO&&!l->slot){l->agreed=1;l->state=NLINK_READY;}
  if(p[3]&2||p[17]>NLINK_RUNNING)return mismatch(l,NLINK_LEFT);
  if(p[17]==NLINK_RUNNING)l->peer_running=1;
- uint32_t number=get32(p+8),ack=get32(p+10);int32_t delta=(int32_t)(number-l->frame);
+ number=get32(p+8);ack=get32(p+10);flags=p[12];keys=p[13];extra=p[14];checksum=get32(p+15);
+frame_barrier:;
+ int32_t delta=(int32_t)(number-l->frame);
  if(delta>1||delta< -1){l->bad_packets++;return 1;}
  int progressed=0;
- if(p[12]&2){
+ if(flags&2){
   if((int32_t)(ack-l->frame)>0)return mismatch(l,NLINK_DESYNC);
   if(!l->ack_valid||(int32_t)(ack-l->peer_ack)>0){l->peer_ack=ack;l->ack_valid=1;progressed=1;}
  }
- if((p[12]&1)&&delta>=0){
-  if(p[13]&~1023u)return mismatch(l,NLINK_FAULT);
-  struct NativeLinkPeerFrame*f=&l->peer[number&1];struct NativeLinkInput in={p[13],p[14]&255,p[14]>>8,get32(p+15)};
+ if((flags&1)&&delta>=0){
+  if(keys&~1023u)return mismatch(l,NLINK_FAULT);
+  struct NativeLinkPeerFrame*f=&l->peer[number&1];struct NativeLinkInput in={keys,extra&255,extra>>8,checksum};
   if(f->valid&&f->number==number&&(f->input.keys!=in.keys||f->input.credits!=in.credits||f->input.audio_reply!=in.audio_reply||f->input.checksum!=in.checksum))return mismatch(l,NLINK_DESYNC);
   if(!f->valid||f->number!=number)progressed=1;
   *f=(struct NativeLinkPeerFrame){.input=in,.number=number,.valid=1};
@@ -148,6 +205,31 @@ int native_link_take(struct NativeLink*l,struct NativeLinkInput out[2]){
  if(l->local.checksum!=f->input.checksum){l->state=NLINK_DESYNC;return -1;}
  out[l->slot]=l->local;out[l->slot^1]=f->input;f->valid=0;l->prepared=0;l->frame++;return 1;
 }
+/* Collision is word-aligned. Keep the byte order and the full checksum
+ * interval unchanged, but fetch four bytes per EWRAM read. */
+#if defined(__arm__) && defined(__ARMEL__)
+/* Keep the periodic collision-map scan in single-cycle code memory.
+ * ARM7TDMI has no barrel-shifted byte load. Read a complete aligned
+ * word and use the same four byte updates as the portable code. */
+__attribute__((target("arm"),noinline,long_call,section(".collision_scan")))
+static uint32_t collision_hash(uint32_t h,const struct SceneMaps*m){
+ _Static_assert(offsetof(struct SceneMaps,collision)%4==0 && sizeof(m->collision)%4==0,"collision alignment");
+ typedef uint32_t AliasWord __attribute__((may_alias));
+ const AliasWord *words=(const AliasWord*)(const void*)m->collision;
+ /* Prevent GCC from expanding the constant multiplication to five
+  * instructions, without changing the value or the order of updates. */
+ uint32_t prime=16777619u;
+ __asm__("" : "+r"(prime));
+ for(unsigned i=0;i<sizeof(m->collision)/4;i++){
+  uint32_t w=words[i];
+  h=(h^(w&255))*prime;
+  h=(h^((w>>8)&255))*prime;
+  h=(h^((w>>16)&255))*prime;
+  h=(h^(w>>24))*prime;
+ }
+ return h;
+}
+#endif
 uint32_t native_link_world_checksum(const struct NativePlayWorld*w){
  /* Semantic state only: no C padding, stack bytes or native pointers. This
   * is a divergence guard, not a proof that every private actor field agrees. */
@@ -157,7 +239,12 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*w){
  if(w->session){const struct NativeSession*s=w->session;h=hash_word(h,s->state|s->credits<<8|s->paused<<16|(uint32_t)s->transition_hold<<24);
   for(unsigned i=0;i<2;i++)h=hash_word(h,s->player[i].state|s->player[i].lives<<8|s->auto_fire[i].enabled<<16|s->auto_fire[i].l_held<<24|(uint32_t)s->auto_fire[i].phase<<25);}
  if(w->scene_runtime){const struct SceneRuntime*s=w->scene_runtime;h=hash_word(h,s->camera.x);h=hash_word(h,s->camera.y);h=hash_word(h,s->command|s->scene<<16);
-  for(unsigned i=0;i<sizeof(s->maps.collision);i++){h^=s->maps.collision[i];h*=16777619u;}}
+#if defined(__arm__) && defined(__ARMEL__)
+  h=collision_hash(h,&s->maps);
+#else
+  for(unsigned i=0;i<sizeof(s->maps.collision);i++){h^=s->maps.collision[i];h*=16777619u;}
+#endif
+ }
  for(unsigned i=1;i<ENTITY_CAPACITY;i++){
   const struct NativeEntity*e=&w->entities.nodes[i];if(!e->active)continue;h=hash_word(h,i|e->generation<<16);h=hash_word(h,e->kind|e->deleting<<8);
   const struct PlayerTransform*t=0;const struct Animation*a=0;

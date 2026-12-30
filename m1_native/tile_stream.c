@@ -21,8 +21,7 @@ int m1_stream_init(struct M1TileStream*s,unsigned capacity){
 }
 static M1HASH int finish_plan(struct M1TileStream*s,unsigned needed){
  if(!needed){s->upload_count=0;return 1;}
- unsigned free_slots=0;for(unsigned i=1;i<s->capacity;i++)free_slots+=!(s->pinned[i]&1);
- if(needed>free_slots)return 0;
+
  s->upload_count=needed;unsigned cursor=1,reuse=1;
  for(unsigned i=0;i<needed;i++){
   unsigned id=s->uploads[i].rom_tile;
@@ -52,6 +51,7 @@ int m1_stream_plan(struct M1TileStream*s,const uint16_t*refs,unsigned count){
   else {if(needed>=s->capacity)return 0;s->uploads[needed++].rom_tile=id;
   }
  }
+ if(needed){unsigned free_slots=0;for(unsigned i=1;i<s->capacity;i++)free_slots+=!(s->pinned[i]&1);if(needed>free_slots)return 0;}
  return finish_plan(s,needed);
 }
 
@@ -71,12 +71,30 @@ M1HASH int m1_stream_plan_unique(struct M1TileStream*s,unsigned count){
  * Identical to m1_stream_plan_unique when live has exactly the slots of the
  * frame's resident ids and uploads[0..needed) holds its missing ids in
  * first-appearance order. ROM: 2x256 word steps instead of a find per id. */
-__attribute__((noinline)) int m1_stream_plan_live(struct M1TileStream*s,const uint32_t live[32],unsigned needed){
+__attribute__((noinline)) int m1_stream_plan_live_fit(struct M1TileStream*s,const uint32_t live[32],unsigned needed){
  static const uint32_t spread[16]={0,1,0x100,0x101,0x10000,0x10001,0x10100,0x10101,
   0x1000000,0x1000001,0x1000100,0x1000101,0x1010000,0x1010001,0x1010100,0x1010101};
  if(!s||s->capacity<2||s->capacity>M1_VRAM_TILES||needed>=s->capacity)return 0;
  uint32_t*pin=(uint32_t*)s->pinned;
- for(unsigned i=0;i<M1_VRAM_TILES/4;i++)pin[i]=((pin[i]&0x01010101u)<<1)|spread[(live[i>>3]>>((i&7)*4))&15];
+ /* Expand each live word once. Each group of four slots uses its own
+  * previous pins and the next four bits of the same live word. */
+ for(unsigned i=0;i<M1_VRAM_TILES/32;i++){
+  unsigned bits=live[i];
+  for(unsigned j=0;j<8;j++,bits>>=4)
+   pin[i*8+j]=((pin[i*8+j]&0x01010101u)<<1)|spread[bits&15];
+ }
  s->pinned[0]=1;
  return finish_plan(s,needed);
+}
+
+/* The incremental renderer already proved that live + missing + tile 0
+ * fits. Keep the independent capacity test for other public callers. */
+int m1_stream_plan_live(struct M1TileStream*s,const uint32_t live[32],unsigned needed){
+ if(!s||s->capacity<2||s->capacity>M1_VRAM_TILES||needed>=s->capacity)return 0;
+ if(needed){
+  unsigned slots=0;
+  for(unsigned i=1;i<s->capacity;i++)slots+=!(live[i>>5]&(1u<<(i&31)));
+  if(slots<needed)return 0;
+ }
+ return m1_stream_plan_live_fit(s,live,needed);
 }

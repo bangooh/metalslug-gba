@@ -75,6 +75,25 @@ void native_object_begin(struct NativeObjectFrame*f,unsigned budget){
  if(!f->tile_budget)f->fault=NOBJ_TILES;
 }
 static unsigned used(const uint8_t*p,unsigned bytes){unsigned mask=0;for(unsigned i=0;i<bytes;i++)mask|=(1u<<(p[i]&15))|(1u<<(p[i]>>4));return mask&65534;}
+/* Only a strict improvement can replace the current bank pair. Drop
+ * rejected candidates on the first channel outside that bound. Ignore
+ * transparent index 0 and bit 15 just like the full RGB555 scan. */
+static __attribute__((section(".iwram.render_hot"),noinline,long_call,optimize("O2"))) unsigned shade_error(
+ const uint16_t*a,const uint16_t*b,unsigned common,unsigned best){
+ unsigned needed=0;
+ for(common>>=1;common;common>>=1){
+  a++;b++;
+  if(!(common&1)||*a==*b)continue;
+  unsigned ca=*a,cb=*b;
+  for(unsigned shift=0;shift<15;shift+=5){
+   int d=(int)((ca>>shift)&31)-(int)((cb>>shift)&31);
+   unsigned error=d<0?-d:d;
+   if(error>=best)return best;
+   if(error>needed)needed=error;
+  }
+ }
+ return needed;
+}
 /* On overflow only, merge two unprotected actor shade palettes. Every
  * occupied RGB channel changes by at most palette_tolerance/31; lock the bank against
  * a second approximation. HUD/player/projectile palettes stay exact. */
@@ -85,11 +104,9 @@ static __attribute__((noinline)) int merge_shades(struct NativeObjectFrame*f){
   if(f->palette_protected&(1u<<b))continue;
   for(unsigned a=0;a<b;a++){
    if(f->palette_protected&(1u<<a))continue;
-   unsigned common=f->palette_used[a]&f->palette_used[b],needed=1;
-   for(unsigned j=1;j<16&&needed<best;j++)if(common&(1u<<j)){
-    unsigned ca=f->palettes[a][j],cb=f->palettes[b][j];
-    for(unsigned shift=0;shift<15;shift+=5){int d=(int)((ca>>shift)&31)-(int)((cb>>shift)&31);unsigned error=d<0?-d:d;if(error>needed)needed=error;}
-   }
+   unsigned common=f->palette_used[a]&f->palette_used[b];
+   unsigned needed=shade_error(f->palettes[a],f->palettes[b],common,best);
+   if(!needed)needed=1;
    if(needed<best){best=needed;from=b;to=a;if(best==1)goto selected;}
   }
  }
@@ -119,11 +136,8 @@ static __attribute__((noinline)) int share_locked(struct NativeObjectFrame*f,con
   unsigned used_mask=b<16?f->palette_used[b]:mask;
   for(unsigned a=0;a<16;a++){
    if(!(f->palette_protected&(1u<<a)))continue;
-   unsigned common=used_mask&f->palette_used[a],needed=0;
-   for(unsigned j=1;j<16&&needed<best;j++)if(common&(1u<<j)){
-    unsigned ca=f->palettes[a][j],cb=colors[j];
-    for(unsigned shift=0;shift<15;shift+=5){int d=(int)((ca>>shift)&31)-(int)((cb>>shift)&31);unsigned error=d<0?-d:d;if(error>needed)needed=error;}
-   }
+   unsigned common=used_mask&f->palette_used[a];
+   unsigned needed=shade_error(f->palettes[a],colors,common,best);
    if(needed<best){best=needed;from=b;to=a;if(!best)goto selected;}
   }
  }
@@ -159,9 +173,10 @@ static inline __attribute__((always_inline)) unsigned first_color(unsigned b){
 #define PALETTE_REMEMBER(slot_) do{unsigned k_=memo_count<PALETTE_MEMO?memo_count++:(memo_next++&(PALETTE_MEMO-1));memo_mask[k_]=(uint16_t)mask;memo_slot[k_]=(uint8_t)(slot_);}while(0)
 static __attribute__((section(".iwram.obj_index_palette"),optimize("O2"),target("arm"),noinline,long_call)) int palette(struct NativeObjectFrame*f,const uint16_t*p,unsigned mask){
  if(!p){fail(f,NOBJ_METADATA);return -1;}
- /* v170: read the requested ROM colors once, and visit only up to the
-  * highest common index. Same comparisons and result as before. */
- uint16_t c[16];for(unsigned j=1,b=mask>>1;b;j++,b>>=1)if(b&1)c[j]=p[j];
+ /* Read colors on demand. For a rejected bank the first shared
+  * color is usually the only one needed. Preserve a snapshot for
+  * overlapping frame-owned source colors before updating any bank. */
+ const uint16_t*c=p;
  for(unsigned k=0;k<memo_count;k++)if(memo_mask[k]==mask){
   unsigned i=memo_slot[k],b=mask>>1;const uint16_t*bank=f->palettes[i];
   if((f->palette_used[i]&mask)!=mask)continue;
@@ -175,21 +190,32 @@ static __attribute__((section(".iwram.obj_index_palette"),optimize("O2"),target(
   unsigned common=mask&f->palette_used[i],b=common>>1;const uint16_t*bank=f->palettes[i];
   /* Unrelated palettes almost always differ at their first common
    * index; test it before the ordered walk (same accept/reject set). */
-  if(b){unsigned j=first_color(b);if(bank[j]!=c[j])continue;}
-  for(unsigned j=1;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
+  /* The first matching index and every lower bit are settled. */
+  if(b){
+   unsigned j=first_color(b);if(bank[j]!=c[j])continue;
+   for(b>>=j,j++;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
+  }
   if(b)continue;
   if(common==mask){if(f->palette_exact)f->palette_protected|=1u<<i;PALETTE_REMEMBER(i);return (int)i;}
   unsigned count=0;for(unsigned bits=common;bits;bits&=bits-1)count++;
   if(best<0||count>score){best=(int)i;score=count;}
  }
- if(best>=0){for(unsigned j=1,b=mask>>1;b;j++,b>>=1)if(b&1)f->palettes[best][j]=c[j];f->palette_used[best]|=mask;if(f->palette_exact)f->palette_protected|=1u<<best;memo_count=0;PALETTE_REMEMBER(best);return best;}
+ if(best>=0){
+  uint16_t local[16];
+  if((uintptr_t)p-(uintptr_t)f<sizeof *f){
+   for(unsigned j=1,b=mask>>1;b;j++,b>>=1)if(b&1)local[j]=p[j];
+   c=local;
+  }
+  for(unsigned j=1,b=mask>>1;b;j++,b>>=1)if(b&1)f->palettes[best][j]=c[j];
+  f->palette_used[best]|=mask;if(f->palette_exact)f->palette_protected|=1u<<best;memo_count=0;PALETTE_REMEMBER(best);return best;}
  /* Keep actor colors at their previous hardware indices whenever this
   * needs no extra bank compared with the normal compatible-bank packing. */
  int slot=-1,empty=-1;unsigned first=first_color(mask>>1);
  for(unsigned i=0;i<16;i++)if(!f->palette_used[i]){
   if(empty<0)empty=i;unsigned b=mask>>1;const uint16_t*bank=f->palettes[i];
   if(b&&bank[first]!=c[first])continue;
-  for(unsigned j=1;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
+  b>>=first;
+  for(unsigned j=first+1;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
   if(!b){slot=i;break;}
  }
  memo_count=0; /* every path below changes the bank state */
@@ -547,6 +573,13 @@ static inline __attribute__((always_inline)) int row_visible(const uint8_t*p,uns
  }
  return 0;
 }
+#ifdef ROM_GRAPHICS
+/* Reuse clipped placement decisions across frames and pressure retries.
+ * Only immutable ROM bytes and their tile stride affect the opacity test.
+ * The source rectangle below already reflects both flips and any crops. */
+struct ClipMemo {uint32_t texture,edges;};
+static struct ClipMemo clips[16] __attribute__((section(".obj_visibility")));
+#endif
 static __attribute__((noinline)) int visible_pixels(const struct NativeScaledChunk*c,int x,int y,unsigned flip){
  if(x>=0&&y>=0&&x+(int)c->width<=240&&y+(int)c->height<=160)return 1;
  const uint8_t*p=native_scaled_pixels(c);if(!p)return 1;
@@ -554,8 +587,33 @@ static __attribute__((noinline)) int visible_pixels(const struct NativeScaledChu
  int right=x+(int)c->width>240?240-x:c->width,bottom=y+(int)c->height>160?160-y:c->height;
  if(flip&1){int old=left;left=c->width-right;right=c->width-old;}
  if(flip&2){int old=top;top=c->height-bottom;bottom=c->height-old;}
- for(int sy=top;sy<bottom;sy++)if(row_visible(p,c->width,sy,left,right))return 1;
- return 0;
+#ifdef ROM_GRAPHICS
+ if(left>=right||top>=bottom)return 0;
+ /* Size is at most 64x64. Each byte stores an inward-facing edge.
+  * A visible subrectangle proves visibility of a superset, an empty
+  * superset proves emptiness of a subset. The high bit of each byte
+  * prevents any borrow between lanes in the containment test. */
+ unsigned offset=c->byte_offset;
+ struct ClipMemo*slot=&clips[((offset>>5)^(offset>>9)^(offset>>13))&15];
+ uint32_t key=(offset<<8)|((unsigned)c->width<<1);
+ int cacheable=offset<0x1000000u&&c->width<=64&&c->height<=64;
+ uint32_t edges=0;
+ if(cacheable){
+  edges=left|(top<<8)|((64-right)<<16)|((64-bottom)<<24);
+  uint32_t old=slot->texture;
+  if((old&~1u)==key){
+   uint32_t a=edges,b=slot->edges,high=0x80808080u;
+   if(old&1){a=b;b=edges;}
+   if((((a|high)-b)&high)==high)return old&1;
+  }
+ }
+#endif
+ int sy=top;
+ while(sy<bottom&&!row_visible(p,c->width,sy,left,right))sy++;
+#ifdef ROM_GRAPHICS
+ if(cacheable){slot->edges=edges;slot->texture=key|(sy<bottom);}
+#endif
+ return sy<bottom;
 }
 /* Tile-exhaustion-only fallback. Horizontal halves are not contiguous in
  * 1D OBJ memory across tile rows. Keep the original row stride and expose
@@ -618,14 +676,33 @@ static __attribute__((noinline)) const uint8_t*bridge_rasterize(struct NativeObj
  unsigned h=8;while(h<(unsigned)(last-first+1))h*=2;
  if(h>=c->height)return 0;
  static const uint8_t sizes[3][4][2]={{{8,8},{16,16},{32,32},{64,64}},{{16,8},{32,8},{32,16},{64,32}},{{8,16},{8,32},{16,32},{32,64}}};
- unsigned shape,size;for(shape=0;shape<3;shape++){for(size=0;size<4;size++)if(sizes[shape][size][0]==c->width&&sizes[shape][size][1]==h)break;if(size<4)break;}
- if(shape==3)return 0;
+ unsigned shape,size;
+ if(c->width==32){
+  shape=h!=32;size=h==8?1:2;
+ }else{
+  for(shape=0;shape<3;shape++){for(size=0;size<4;size++)if(sizes[shape][size][0]==c->width&&sizes[shape][size][1]==h)break;if(size<4)break;}
+  if(shape==3)return 0;
+ }
  unsigned bytes=c->width*h/2;if(bytes>bridge_capacity-bridge_used)return 0;
  uint8_t*dst=bridge_scratch+bridge_used;bridge_used+=bytes;
  /* Write each 4bpp row once, including the transparent tail. */
  unsigned stride=c->width*4u;
  int pos=first*pd+bias;
- for(unsigned ty=0;ty<h;ty++,pos+=pd){
+ if(c->width==32){
+  /* Four 8x8 tiles per row. Keep the exact sampler used by the generic path. */
+  unsigned rows=(unsigned)(last-first+1);
+  uint32_t*out=(uint32_t*)dst;
+  for(unsigned ty=0;ty<rows;ty++,pos+=pd){
+   unsigned sy=(unsigned)pos>>8;
+   const uint32_t*in=(const uint32_t*)src+((sy&~7u)<<2)+(sy&7);
+   out[0]=in[0];out[8]=in[8];out[16]=in[16];out[24]=in[24];
+   out++;if((ty&7)==7)out+=24;
+  }
+  for(unsigned ty=rows;ty<h;ty++){
+   out[0]=0;out[8]=0;out[16]=0;out[24]=0;
+   out++;if((ty&7)==7)out+=24;
+  }
+ }else for(unsigned ty=0;ty<h;ty++,pos+=pd){
   uint32_t*out=(uint32_t*)(dst+(ty>>3)*stride+(ty&7)*4);
   if(ty>(unsigned)(last-first)){
    for(unsigned bx=0;bx<c->width;bx+=8)out[bx]=0;
@@ -694,9 +771,24 @@ static __attribute__((noinline)) int dense_map(struct NativeObjectFrame*f,
   const struct RomPlacement*r=&rom_placement[i];
   int x=sx+((p->flip&1)?r->flip_x:c->x),y=sy+((p->flip&2)?r->flip_y:c->y);
   if(x>=240||y>=160||x+c->width<=0||y+c->height<=0)continue;
+  if(x>=0&&y>=0&&x+c->width<=240&&y+c->height<=160){
+   if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+   unsigned needed=r->colors;
+   if(pal<0||(needed&~colors)){
+    int prev=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;
+    colors=prev==pal?colors|needed:needed;
+   }
+   int tile=tile_data(f,native_scaled_sprite_pixels+c->byte_offset,(unsigned)c->width*c->height/64);
+   if(tile<0)return 0;
+   struct NativeObjectEntry*o=&f->objects[f->count++];o->order=p->order;
+   o->attr0=(unsigned)y|((unsigned)r->attr0_hi<<8);
+   o->attr1=(unsigned)x|(p->flip<<12)|((unsigned)r->attr1_hi<<8);
+   o->attr2=(unsigned)tile|(p->priority<<10)|((unsigned)pal<<12);
+   continue;
+  }
   struct NativeScaledChunk cropped;
   unsigned rows=1,left=0,width=c->width;
-  if(x<0||y<0||x+c->width>240||y+c->height>160){
+  {
    if(y<0||y+c->height>160){cropped=*c;crop_vertical(&cropped,&y,p->flip);c=&cropped;}
    if(!visible_pixels(c,x,y,p->flip))continue;
    if(x<0||x+c->width>240){
@@ -786,7 +878,7 @@ static __attribute__((noinline)) int hull_map(struct NativeObjectFrame*f,
  return 1;
 }
 #endif
-int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct NativeObjectPlacement*p){
+static __attribute__((noinline)) int flexible_map(struct NativeObjectFrame*f,unsigned id,const struct NativeObjectPlacement*p){
  if(!f||!p)return 0;if(f->fault||f->ready)return fail(f,NOBJ_STATE);
  const struct NativeScaledMap*m=f->dense_layout&&p->zoom_x==255&&p->zoom_y==255?
   ((f->dense_layout&4)&&id==9100?native_scaled_map(id):native_scaled_dense_map(id)):native_scaled_zoom_map(id,p->zoom_x,p->zoom_y);if(f->dense_layout&&p->zoom_x==255&&p->zoom_y>=2&&p->zoom_y<255){
@@ -916,6 +1008,50 @@ int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct Native
  }
  return 1;
 }
+/* Isolate the high-frequency 1:1 source placement. The affine path
+ * needs slice, crop and bridge state. Keeping it out of the hot call
+ * leaves registers available for the ROM pointers and the palette. */
+/* Runs in resident fast RAM in all presentations, outside the overlays. */
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
+int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct NativeObjectPlacement*p){
+#ifdef ROM_GRAPHICS
+ if(!f||!p)return 0;
+ if(!f->dense_layout&&p->zoom_x==255&&p->zoom_y==255){
+  if(f->fault||f->ready)return fail(f,NOBJ_STATE);
+  const struct NativeScaledMap*m=native_scaled_map(id);
+  unsigned flip=p->flip;
+  if(!m||flip>3||p->priority>3||(unsigned)p->x+32768u>=65536u||(unsigned)p->y+32768u>=65536u)return fail(f,NOBJ_METADATA);
+  int sx=native_screen_x(p->x),sy=native_screen_y(p->y);
+  unsigned first=m->first_chunk;
+  const struct NativeScaledChunk*c=rom_chunks+first,*end=c+m->count;
+  const struct RomPlacement*r=rom_placement+first;
+  int pal=-1;unsigned mask=0;
+  for(;c!=end;c++,r++){
+   int x=sx+((flip&1)?r->flip_x:c->x);
+   if(x>=240||x+c->width<=0)continue;
+   int y=sy+((flip&2)?r->flip_y:c->y);
+   if(y>=160||y+c->height<=0)continue;
+   if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+   unsigned needed=r->colors;
+   if(pal<0||(needed&~mask)){
+    int old=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;
+    mask=old==pal?mask|needed:needed;
+   }
+   int tile=tile_data(f,native_scaled_sprite_pixels+c->byte_offset,(unsigned)c->width*c->height/64);
+   if(tile<0)return 0;
+   struct NativeObjectEntry*o=&f->objects[f->count++];
+   o->order=p->order;
+   o->attr0=((unsigned)y&255)|((unsigned)r->attr0_hi<<8);
+   o->attr1=((unsigned)x&511)|(flip<<12)|((unsigned)r->attr1_hi<<8);
+   o->attr2=(unsigned)tile|((unsigned)p->priority<<10)|((unsigned)pal<<12);
+  }
+  return 1;
+ }
+#endif
+ return flexible_map(f,id,p);
+}
 int native_object_approved(struct NativeObjectFrame*f,const uint8_t*pixels,const struct NativeObjectPlacement*p){
  if(!f||!p||!pixels||f->fault||f->ready||p->zoom_x<2||p->zoom_y<2)return fail(f,NOBJ_STATE);
  unsigned zx=(unsigned)p->zoom_x+1,zy=(unsigned)p->zoom_y+1;
@@ -952,43 +1088,53 @@ int native_object_drawing(struct NativeObjectFrame*f,const struct Animation*a,Na
 }
 __attribute__((section(".iwram.render_hot"),noinline,long_call,optimize("O2"))) int native_object_finish(struct NativeObjectFrame*f){
  if(!f||f->fault||f->ready)return fail(f,NOBJ_STATE);
- /* Stable merge sort of byte indices, followed by in-place permutation.
-  * OAM scratch is no longer needed for uploads/palettes. This bounds busy
-  * scene sorting without allocating another object array or changing ties. */
- uint8_t*a=(uint8_t*)f->oam,*b=a+128;
- unsigned prefix=0,suffix=f->count;
- while(prefix<f->count&&!f->objects[prefix].order)prefix++;
- while(suffix>prefix&&!f->objects[suffix-1].order)suffix--;
- unsigned hud=prefix+f->count-suffix,actors=suffix-prefix;
- for(unsigned i=0;i<actors;i++)a[hud+i]=prefix+i;
- if(actors<=8){
-  for(unsigned i=hud+1;i<f->count;i++){
-   unsigned value=a[i],j=i;while(j>hud&&f->objects[a[j-1]].order>f->objects[value].order){a[j]=a[j-1];j--;}a[j]=value;
+ /* A map emits consecutive chunks with the same order. Stable-sort
+  * one [first,end) pair per run, including zero-order HUD runs. No
+  * gameplay or residency code reads the order of objects[] afterwards:
+  * only the hardware table needs to be emitted in priority order. */
+ uint16_t*a=f->sort_runs,*b=a+NATIVE_OBJ_LIMIT;
+ unsigned runs=0;
+ for(unsigned i=0;i<f->count;){
+  unsigned start=i++,key=f->objects[start].order;
+  while(i<f->count&&f->objects[i].order==key)i++;
+  unsigned j=runs++;
+  while((j&3u)&&f->objects[a[j-1]&255].order>key){
+   a[j]=a[j-1];j--;
   }
- }else for(unsigned width=1;width<actors;width*=2){
-  for(unsigned start=hud;start<f->count;start+=width*2){
+  a[j]=start|(i<<8);
+ }
+ for(unsigned width=4;width<runs;width*=2){
+  for(unsigned start=0;start<runs;start+=width*2){
    unsigned middle=start+width,end=middle+width;
-   if(middle>f->count)middle=f->count;if(end>f->count)end=f->count;
-   unsigned left=start,right=middle;
-   for(unsigned at=start;at<end;at++)b[at]=right==end||(left<middle&&f->objects[a[left]].order<=f->objects[a[right]].order)?a[left++]:a[right++];
+   if(middle>runs)middle=runs;if(end>runs)end=runs;
+   unsigned left=start,right=middle,at=start;
+   while(left<middle&&right<end){
+    unsigned l=a[left],r=a[right];
+    if(f->objects[l&255].order<=f->objects[r&255].order){b[at++]=l;left++;}
+    else{b[at++]=r;right++;}
+   }
+   while(left<middle)b[at++]=a[left++];
+   while(right<end)b[at++]=a[right++];
   }
-  uint8_t*swap=a;a=b;b=swap;
+  uint16_t*swap=a;a=b;b=swap;
  }
- /* If a generic caller supplied order-zero entries inside the actor run,
-  * keep their original tie order relative to suffix HUD too. */
- unsigned zeros=0;while(zeros<actors&&!f->objects[a[hud+zeros]].order)zeros++;
- if(zeros)for(unsigned i=0;i<zeros;i++)a[prefix+i]=a[hud+i];
- for(unsigned i=0;i<prefix;i++)a[i]=i;
- for(unsigned i=suffix;i<f->count;i++)a[prefix+zeros+i-suffix]=i;
- for(unsigned i=0;i<f->count;i++)if(a[i]!=i){
-  struct NativeObjectEntry value=f->objects[i];unsigned j=i;
-  while(a[j]!=i){unsigned next=a[j];f->objects[j]=f->objects[next];a[j]=j;j=next;}
-  f->objects[j]=value;a[j]=j;
+ /* Keep the sorted descriptors at the very end of OAM scratch. With
+  * r descriptors still unread, at most 128-r entries have been written:
+  * 8*(128-r) <= 1024-2*r. Consume each pair before writing its run. */
+ uint16_t*tail=f->sort_runs+4*NATIVE_OBJ_LIMIT-runs;
+ for(unsigned i=0;i<runs;i++)tail[i]=a[i];
+ unsigned out=0;
+ for(unsigned i=0;i<runs;i++){
+  unsigned pair=tail[i];
+  for(unsigned j=pair&255;j<(pair>>8);j++){
+   const struct NativeObjectEntry*e=f->objects+j;
+   f->oam[out][0]=e->attr0;f->oam[out][1]=e->attr1;
+   f->oam[out][2]=e->attr2;f->oam[out][3]=0;out++;
+  }
  }
- for(unsigned i=0;i<NATIVE_OBJ_LIMIT;i++){
-  f->oam[i][0]=i<f->count?f->objects[i].attr0:0x0200;
-  f->oam[i][1]=i<f->count?f->objects[i].attr1:0;
-  f->oam[i][2]=i<f->count?f->objects[i].attr2:0;f->oam[i][3]=0;
+ for(;out<NATIVE_OBJ_LIMIT;out++){
+  f->oam[out][0]=0x200;f->oam[out][1]=0;
+  f->oam[out][2]=0;f->oam[out][3]=0;
  }
  for(unsigned i=0;i<f->affine_count;i++){
   f->oam[i*4][3]=(uint16_t)f->affine[i][0];f->oam[i*4+1][3]=0;

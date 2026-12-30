@@ -4,7 +4,7 @@ static struct {NativeIrqCallback call;void*context;} handlers[14];
 __attribute__((target("thumb"),noinline,long_call)) static void dispatch_shared(uint16_t pending){
  /* Read serial first, before any audio mixing work. Each callback owns
   * its IF acknowledgement; do not clear a new same-bit event afterward. */
- const uint8_t order[14]={7,0,6,9,1,2,3,4,5,8,10,11,12,13};
+ static const uint8_t order[14]={7,0,6,9,1,2,3,4,5,8,10,11,12,13};
  for(unsigned i=0;i<14;i++){unsigned bit=order[i];if(!(pending&(1u<<bit)))continue;
   if(handlers[bit].call)handlers[bit].call(handlers[bit].context);else R16(0x04000202)=(uint16_t)(1u<<bit);
  }
@@ -12,8 +12,8 @@ __attribute__((target("thumb"),noinline,long_call)) static void dispatch_shared(
 __attribute__((target("arm"),section(".iwram.irq"))) static void dispatch(void){
  uint16_t pending=R16(0x04000200)&R16(0x04000202);
  /* Preserve serial-first service for simultaneous requests. */
- if(pending==64&&handlers[6].call)handlers[6].call(handlers[6].context);
- else if(pending==1&&handlers[0].call)handlers[0].call(handlers[0].context);
+ unsigned bit=pending==128?7:pending==32?5:pending==64?6:pending==1?0:14;
+ if(bit<14&&handlers[bit].call)handlers[bit].call(handlers[bit].context);
  else dispatch_shared(pending);
  /* BIOS IntrWait mirror. Preserve flags already accumulated by BIOS users. */
  *(volatile uint16_t*)0x03007ff8u|=pending;

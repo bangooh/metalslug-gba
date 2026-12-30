@@ -60,10 +60,16 @@ static int mission_spawn(void*user,const struct MissionSpawn*s){
 }
 static int foot_contact(void*user,struct WeaponActor*a){return terrain_weapon_foot_contact(&((struct NativePlayWorld*)user)->terrain,a);}
 static int attack(void*user,struct HitActor*a,const struct HitAttack*hit,struct HitActor**target){
- return hit_scene_attack(&((struct NativePlayWorld*)user)->hits,a,hit,target);
+ struct NativePlayWorld*w=user;struct EntityPool*p=&w->entities;
+ if((hit->group==3||hit->group==4)&&p->ticking&&w->scene_runtime&&!w->services.damage&&
+    p->nodes[p->current].kind==ENTITY_PROJECTILE&&a==&p->nodes[p->current].payload.weapon.hit){
+  if(hit->group==3&&!p->shot_sweep)p->shot_sweep=1;
+ }else p->shot_sweep=0;
+ return hit_scene_attack(&w->hits,a,hit,target);
 }
 static void damage(void*user,const struct HitDamage*hit){
  struct NativePlayWorld*w=user;
+ w->entities.shot_sweep=0;
  if(!enemy_damage_score(&w->weapons,hit)){fail(w,3);return;}
  if(w->services.damage)w->services.damage(w->services.context,hit);
 }

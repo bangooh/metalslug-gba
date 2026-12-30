@@ -33,7 +33,8 @@ struct NativeObjectScene {
  struct NativeObjectDraw draws[NATIVE_DRAW_CAPTURE_LIMIT];
  struct NativeCapturedPart parts[NATIVE_PART_CACHE_LIMIT];
  uint16_t part_count;
- struct NativeObjectFrame frame;
+ /* Rebuilt after sync. The dictionary never overlaps a transmitted range. */
+ union {struct NativeObjectFrame frame;uint32_t sync_dictionary[1024];};
  struct NativeObjectSceneConfig config;
  struct AnimationOutput output;
  struct NativePlayWorld*world;

@@ -45,7 +45,11 @@ __attribute__((section(".iwram.render_hot"),noinline,long_call,optimize("Os"))) 
  if(q->keys>=210){q->key_drops++;return 0;}
  if(p->zoom_x==255){
   unsigned x=(unsigned)p->x&511;
-  unsigned row=strip_plans[strip_plan_ids[id]][((p->flip&1)<<4)|(x&15)];
+  /* Three authored credit cards are appended after strip plans are
+   * compiled. R36 reads zero padding for them. Preserve plan 0 explicitly
+   * without depending on the neighbouring ROM object's contents. */
+  unsigned plan=id<sizeof strip_plan_ids/sizeof strip_plan_ids[0]?strip_plan_ids[id]:0;
+  unsigned row=strip_plans[plan][((p->flip&1)<<4)|(x&15)];
   unsigned admitted=strip_rows[row][x>>4];
   if(!admitted){q->empty_maps++;return 0;}
   if(admitted>380u-q->records)admitted=380u-q->records;

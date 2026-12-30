@@ -63,6 +63,9 @@ struct NativeEntity*entity_spawn(struct EntityPool*p,struct EntityRef parent,
   unsigned next=p->nodes[previous].next;
   while(next&&p->nodes[next].depth>owner->depth){previous=next;next=p->nodes[next].next;}
  }
+ /* A completed sweep excludes every subtree containing a projectile.
+  * Adding its child leaves the list of enemy defenders intact. */
+ if(kind!=ENTITY_EFFECT||owner->kind!=ENTITY_PROJECTILE)p->shot_sweep=0;
  link_after(p,e,previous);p->active_count++;
  if(p->active_count>p->peak_count)p->peak_count=p->active_count;
  return e;
@@ -70,6 +73,7 @@ struct NativeEntity*entity_spawn(struct EntityPool*p,struct EntityRef parent,
 void entity_reserve(struct NativeEntity*e){e->reserved=1;}
 static void release(struct EntityPool*p,struct NativeEntity*e){
  if(!e->index||!e->active){fault(p,4);return;}
+ if(e->kind!=ENTITY_PROJECTILE&&!(e->processing&ENTITY_PROCESS_SHOT_FX))p->shot_sweep=0;
  unsigned previous=e->previous,next=e->next;
  p->nodes[previous].next=(uint16_t)next;p->nodes[next].previous=(uint16_t)previous;
  if(p->current==e->index)p->current=(uint16_t)previous;
@@ -104,8 +108,8 @@ int entity_parent_deleting(struct EntityPool*p,const struct NativeEntity*e){
 static void prepare(struct EntityPool*p,struct NativeEntity*e){
  struct Animation*animation;struct HitActor*hit;uint8_t*timer,*motion,*display;
  /* Take the common case before checking the control-only nodes. */
- if(e->kind==ENTITY_ENEMY){
-  struct WeaponActor*a=&e->payload.enemy.actor;
+ if(e->kind>=ENTITY_PROJECTILE&&e->kind<=ENTITY_ENEMY&&e->kind!=ENTITY_SLUG){
+  struct WeaponActor*a=(struct WeaponActor*)&e->payload;
   a->hit.events&=1;a->movement_flags&=0x17;
   if(a->animation.freeze)a->animation.freeze--;
   if(a->display_flags&2)p->displayed_count++;
@@ -123,7 +127,6 @@ static void prepare(struct EntityPool*p,struct NativeEntity*e){
   /* These variants all start with WeaponActor. The Slug uses a pointer. */
   struct WeaponActor*a;
   if(e->kind==ENTITY_SLUG)a=e->payload.slug?&e->payload.slug->actor:0;
-  else if(e->kind>=ENTITY_PROJECTILE&&e->kind<=ENTITY_ENEMY)a=(struct WeaponActor*)&e->payload;
   else a=0;
   if(!a){fault(p,7);return;}
   animation=&a->animation;hit=&a->hit;timer=&a->damage_timer;
@@ -145,6 +148,10 @@ static void finish(struct NativeEntity*e){
   a->hit.flags&=(uint8_t)~64;a->hit.events&=0xfa;a->movement_flags&=0x68;
  }
 }
+/* Runs in resident fast RAM in all presentations, outside the overlays. */
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 void entities_tick(struct EntityPool*p,void*world){
  if(p->fault)return;
  if(p->ticking){fault(p,5);return;}
@@ -154,6 +161,15 @@ void entities_tick(struct EntityPool*p,void*world){
  while(p->nodes[p->current].next){
   if(!budget--){fault(p,6);break;}
   p->current=p->nodes[p->current].next;struct NativeEntity*e=&p->nodes[p->current];
+#if defined(__thumb__) && defined(__GNUC__)
+  /* Retain the computed address across the callback on Thumb-1.
+   * The next index still comes from p->current, which may change. */
+  __asm__("" : "+r"(e));
+#endif
+  /* A native tracer's own water follower or impact only advances
+   * its local visual state. Any attack or structural mutation still
+   * goes through the same invalidation paths. */
+  if(e->kind!=ENTITY_PROJECTILE&&!(e->processing&ENTITY_PROCESS_SHOT_FX))p->shot_sweep=0;
   uint16_t generation=e->generation;prepare(p,e);
   if(p->fault)break;
   if(e->deleting){if(!has_children(p,e))release(p,e);}
@@ -163,5 +179,5 @@ void entities_tick(struct EntityPool*p,void*world){
   if(e->active&&e->generation==generation){finish(e);p->steps++;}
   if(p->fault)break;
  }
- p->current=0;p->ticking=0;
+ p->shot_sweep=0;p->current=0;p->ticking=0;
 }

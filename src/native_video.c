@@ -1,6 +1,8 @@
 #include "../m1_native/runtime.h"
 #include "../generated/m1-assets.h"
 #include "native_video.h"
+extern void native_link_render_poll(void);
+extern void native_link_render_pending(void);
 #include "native_options.h"
 #include "object_scanline.h"
 #include "../generated/ending-background-palette.inc"
@@ -158,6 +160,7 @@ int native_video_prepare(void*ctx,struct NativePlayWorld*w){
  }}
  v->colors.colors[0]=backdrop?backdrop[15]:0;
  PROFILE_SPLIT(1);
+ native_link_render_poll();
  int background=0;
  if(v->bg4_replanned)background=m1_runtime_prepare(v);
  else for(unsigned attempt=0;attempt<6;attempt++){
@@ -170,6 +173,7 @@ int native_video_prepare(void*ctx,struct NativePlayWorld*w){
   v->backgrounds.count=0;
  }
  PROFILE_SPLIT(2);
+ native_link_render_poll();
  if(!background)return fail(v);
  if(v->bg4_replanned&&v->hud_active){
   if(!native_hud_prepare_limit((struct NativeHudFrame*)v->fixed.pixels,&v->tiles,&v->palettes,was_hud,256)){v->hud_active=0;v->hud_blocked=1;v->fixed.cached=v->fixed.suffix=0;v->fixed.bytes=0;}
@@ -238,6 +242,9 @@ objects:
     if(map==3130&&++jets>=3){check=5;break;}
    }
   }
+  /* When recovering from pressure, test the current geometry before
+   * allocating palettes and tiles. The last tier only selects the test. */
+  if(!check&&airship&&attempt<2&&v->object_tier&&v->bg4_replanned)check=6;
   int placed=native_object_scene_try(&v->objects,attempt>=2?3:attempt,check);
   /* A local suffix replay already tried layout 3, even on failure. */
   if(check==2&&v->objects.frame.dense_layout==3)attempt=3;
@@ -285,6 +292,7 @@ objects:
  }
  if(!native_object_finish(&v->objects.frame))return fail(v);
  PROFILE_SPLIT(3);
+ native_link_render_pending();
  if(!native_object_resident_stage(&v->objects.frame))return fail(v);
  if(bg_transfer)m1_runtime_prestage_objects(v,bg_transfer);
  PROFILE_SPLIT(4);
@@ -314,7 +322,9 @@ int native_video_commit(void*ctx,struct NativePlayWorld*w){
  if(!v->backgrounds.ready||!v->colors.ready||!v->objects.frame.ready)return fail(v);
  /* Publish only after staging is complete. Main retains these buffers until
   * IRQ completion is acknowledged; prepare cannot race the DMA readers. */
- __asm__ volatile("":::"memory");v->commit_pending=1;return 2;
+ /* The IRQ must not read a session which has already advanced. */
+ unsigned hide=w->session&&w->session->state==SESSION_GAMEOVER&&w->results.progress<6;
+ __asm__ volatile("":::"memory");v->commit_pending=1u|(hide<<1);return 2;
 }
 static void transfer(struct NativeVideo*v){
  R16(0x04000000)|=128;
@@ -324,8 +334,7 @@ static void transfer(struct NativeVideo*v){
  /* The loss GAME OVER card is entirely background/FIX. Do not expose
   * combat OBJ graphics during this presentation-only scene. The completed
   * campaign's separate PEACE result actor must remain visible. */
- if(v->world->session&&v->world->session->state==SESSION_GAMEOVER&&
-    v->world->results.progress<6)R16(0x04000000)&=(uint16_t)~0x1000;
+ if(v->commit_pending&2)R16(0x04000000)&=(uint16_t)~0x1000;
  R16(0x04000050)=v->backgrounds.fade_control;R16(0x04000054)=v->backgrounds.fade_level;
  if(v->flash_pending){R16(0x04000050)=0xbf;R16(0x04000054)=native_options.flash==FLASH_LOW?4:16;v->flash_pending=0;v->flash_active=1;}
  if(v->backgrounds.depth4)v->bg4_commits++;

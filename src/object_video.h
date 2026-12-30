@@ -25,6 +25,7 @@ struct NativeObjectFrame {
   * building the frame, then overwrite the scratch tables in one pass. */
  union {
   uint16_t oam[NATIVE_OBJ_LIMIT][4];
+  uint16_t sort_runs[NATIVE_OBJ_LIMIT*4];
   struct {uint16_t uploads[256];struct NativeObjectPaletteCache palettes[16];} scratch;
  };
  int16_t affine[NATIVE_OBJ_AFFINE_LIMIT][2]; /* diagonal pa/pd, pb=pc=0 */

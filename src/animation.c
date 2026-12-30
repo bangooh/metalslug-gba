@@ -20,6 +20,10 @@ void animation_begin(struct Animation*a,uint16_t start){
 void animation_drawing(struct Animation*a,const struct AnimationProgram*p,uint16_t n){a->drawing_program=p;a->drawing=n;a->drawing_flags=0;}
 static int fail(struct Animation*a,unsigned code){a->fault=(uint8_t)code;return 0;}
 static uint32_t mask(unsigned width){return width==1?255u:width==2?65535u:0xffffffffu;}
+/* Runs in resident fast RAM in all presentations, outside the overlays. */
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 int animation_step(struct Animation*a,const struct AnimationProgram*p,const struct AnimationOwner*o){
  if(a->fault)return 0;
  a->complete=0;

@@ -5,7 +5,7 @@ inline void* operator new(__SIZE_TYPE__,void*p)noexcept{return p;}
 alignas(RF) static unsigned char storage[sizeof(RF)];
 static RF* dev;
 static unsigned phase,guest,attempts;
-static constexpr unsigned GAME=0x4d55;
+static constexpr unsigned GAME=0x4d56;
 extern "C" void radio_stop(){
  if(dev){dev->deactivate();dev->~RF();dev=nullptr;}
  phase=0;

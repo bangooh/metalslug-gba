@@ -13,7 +13,7 @@
 struct EntityRef {uint16_t index,generation;};
 enum EntityKind {ENTITY_GROUP,ENTITY_PLAYER,ENTITY_PLAYER_ARM,ENTITY_PROJECTILE,ENTITY_EFFECT,ENTITY_SLUG,ENTITY_SLUG_AUX,ENTITY_ITEM,ENTITY_INTERACTION,ENTITY_ENEMY,ENTITY_MISSION,ENTITY_TERRAIN_CONTACT};
 enum EntityInsert {ENTITY_FIRST_CHILD,ENTITY_LAST_CHILD};
-enum EntityProcessing {ENTITY_PROCESS_FX=1};
+enum EntityProcessing {ENTITY_PROCESS_FX=1,ENTITY_PROCESS_SHOT_FX=2};
 enum EntityCosmetic {ENTITY_COSMETIC_SPARSE=1,ENTITY_COSMETIC_PRESSURE=2};
 struct EntityPool;
 struct NativeEntity;
@@ -40,13 +40,13 @@ struct NativeEntity {
  EntityTick tick;
  struct EntityRef parent;
  uint16_t previous,next,generation,index;
- uint8_t depth,kind,active,deleting,reserved,cosmetic,processing,pad;
+ uint8_t depth,kind,active,deleting,reserved,cosmetic,processing,next_defender;
 };
 struct EntityPool {
  struct NativeEntity nodes[ENTITY_CAPACITY];
  uint16_t free_head,current,active_count,peak_count;
  uint16_t displayed_count,steps;
- uint8_t fault,ticking,pad[2];
+ uint8_t fault,ticking,shot_sweep,shot_cells;
 };
 void entities_init(struct EntityPool*);
 struct EntityRef entity_ref(const struct NativeEntity*);

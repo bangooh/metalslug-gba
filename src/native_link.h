@@ -1,7 +1,7 @@
 #ifndef NATIVE_LINK_H
 #define NATIVE_LINK_H
 #include "session.h"
-enum {NLINK_WORDS=64,NLINK_PROTOCOL=2,NLINK_TIMEOUT=900,NLINK_PLAY_TIMEOUT=300};
+enum {NLINK_WORDS=64,NLINK_WIRE_WORDS=120,NLINK_PROTOCOL=2,NLINK_TIMEOUT=900,NLINK_PLAY_TIMEOUT=300};
 enum NativeLinkState {NLINK_HELLO,NLINK_READY,NLINK_RUNNING,NLINK_LEFT,NLINK_LOST,NLINK_MISMATCH,NLINK_DESYNC,NLINK_FAULT};
 struct NativeLinkDiagnostic {uint32_t expected,actual;uint16_t sio_initial,sio_last,words,code;uint8_t local_slot,peer_slot;};
 extern volatile struct NativeLinkDiagnostic native_link_diagnostic;
@@ -23,7 +23,7 @@ struct NativeLink {
  uint8_t control,peer_control,peer_running;
 };
 enum NativeLinkControl {NLCTRL_IDLE,NLCTRL_NEW,NLCTRL_JOIN,NLCTRL_ACCEPT,NLCTRL_STREAM,NLCTRL_COMMIT,NLCTRL_DONE};
-enum {NLINK_BULK_DATA=0x5344,NLINK_BULK_ACK=0x5341};
+enum {NLINK_SYNC_TAG=0x530b,NLINK_BULK_DATA=0x5344,NLINK_BULK_ACK=0x5341};
 uint16_t native_link_crc(const uint16_t*,unsigned);
 /* Host supplies the initial game config and ALL33 RNG words. Guest adopts
  * them after matching the128-bit build fingerprint, before session_begin.

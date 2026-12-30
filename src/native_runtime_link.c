@@ -29,11 +29,40 @@ int native_runtime_attach_link(struct NativeRuntime*r,struct NativeLink*l){
 enum NativeFrameResult native_runtime_link_pump(struct NativeRuntime*r,uint16_t keys,uint8_t credits){
  if(!r||!r->link||r->fault)return NATIVE_FRAME_ERROR;struct NativeLink*l=r->link;
  if(l->state!=NLINK_RUNNING||l->leave)return NATIVE_FRAME_ERROR;
- if(!r->ready||(r->half_rate&&r->vblanks<=1))return NATIVE_FRAME_WAIT;
+ /* While the previous immutable DMA list is in flight, the new
+  * simulation may finish first. Resume only its presentation here,
+  * never take another input pair or advance a second tick. */
+ if(r->simulated){
+  const uint16_t unused[2]={0,0};
+  r->link_consuming=1;
+  enum NativeFrameResult result=native_runtime_pump(r,unused,0);
+  r->link_consuming=0;return result;
+ }
+ if(r->half_rate&&r->vblanks<=1)return NATIVE_FRAME_WAIT;
+ if(!r->ready){
+  if(r->session->frame_hold||!r->services.settled)return NATIVE_FRAME_WAIT;
+  if(r->services.settled(r->services.video_context))r->ready=1;
+  else{
+#ifdef BENCH_STRICT
+   return NATIVE_FRAME_WAIT;
+#else
+   /* A queued gameplay frame has published a budget and offered its
+    * input. Preserve the initial, paused and scene-change barriers. */
+   if(!r->half_rate||!l->prepared||!l->frame||r->join_pending||!r->services.before_simulate||
+      r->session->paused||r->session->state!=SESSION_PLAY)return NATIVE_FRAME_WAIT;
+#endif
+  }
+ }
  if(!l->prepared){
   struct NativeLinkInput in={keys,credits,r->world->scene_runtime->audio.reply,native_link_frame_checksum(l,r->world)};
   unsigned ime=lock();int offered=native_link_offer(l,&in);unlock(ime);if(!offered)return NATIVE_FRAME_ERROR;
  }
+ /* Most wait iterations are missing one of these monotonic events.
+  * Leave IRQs enabled for the negative test. A concurrent arrival can
+  * only defer this poll. The locked take still validates the full pair. */
+ const volatile struct NativeLink*observed=l;
+ if(!observed->ack_valid||observed->peer_ack!=l->frame||
+    !observed->peer[l->frame&1].valid)return NATIVE_FRAME_WAIT;
  struct NativeLinkInput pair[2];unsigned ime=lock();int available=native_link_take(l,pair);unlock(ime);
  if(available<0)return NATIVE_FRAME_ERROR;if(!available)return NATIVE_FRAME_WAIT;
  /* Source replies affect ending/gameplay state. Both machines consume the

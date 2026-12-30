@@ -38,11 +38,20 @@ static __attribute__((noinline,target("thumb"),optimize("O2"))) unsigned first_f
  if(!count)return budget;
  unsigned begin=count<=64?hint[count]:0;
  if(count&&!(count&(count-1))&&count<=32){
-  static const uint32_t masks[]={0xffffffffu,0x55555555u,0x11111111u,0x01010101u,0x00010001u,1};
-  unsigned log=0;while((1u<<log)<count)log++;
+  /* The six legal power-of-two extents select a mask directly.
+   * If the first tile is occupied this mask is cleared; folded shifts
+   * clear it when any later tile in the same aligned extent is busy. */
+  static const uint32_t masks[33]={[1]=0xffffffffu,[2]=0x55555555u,[4]=0x11111111u,
+                                    [8]=0x01010101u,[16]=0x00010001u,[32]=1};
+  unsigned mask=masks[count];
   for(unsigned word=begin>>5;word*32+count<=budget;word++){
-   uint32_t occupied=used[word];if(occupied==0xffffffffu)continue;for(unsigned shift=1;shift<count;shift*=2)occupied|=occupied>>shift;
-   uint32_t candidates=~occupied&masks[log];
+   uint32_t occupied=used[word];if(occupied==0xffffffffu)continue;
+   if(count>=2)occupied|=occupied>>1;
+   if(count>=4)occupied|=occupied>>2;
+   if(count>=8)occupied|=occupied>>4;
+   if(count>=16)occupied|=occupied>>8;
+   if(count>=32)occupied|=occupied>>16;
+   uint32_t candidates=~occupied&mask;
    if(candidates){static const uint8_t debruijn[32]={0,1,28,2,29,14,24,3,30,22,20,15,25,17,4,8,31,27,13,23,21,19,16,7,26,12,18,6,11,5,10,9};
     unsigned at=word*32+debruijn[((candidates&-candidates)*0x077CB531u)>>27];return at+count<=budget?at:budget;}
   }
@@ -67,7 +76,13 @@ static __attribute__((section(".iwram.object_residency"),noinline,long_call)) vo
  u->pixels=0;
 }
 static void record(const struct NativeObjectUpload*u,unsigned generation){
- for(unsigned tile=u->tile;tile<u->tile+u->count;tile++)if(tile_owner[tile])remove_entry(tile_owner[tile]-1);
+ /* Removing an entry clears its entire contiguous extent. */
+ for(unsigned tile=u->tile;tile<u->tile+u->count;){
+  unsigned owner=tile_owner[tile];
+  if(!owner){tile++;continue;}
+  unsigned id=owner-1;tile=previous[id].tile+previous[id].count;
+  remove_entry(id);
+ }
  if(!immutable(u->pixels)&&!generation)return;
  unsigned base=home(u)*4,id;
  for(id=base;id<base+4;id++)if(!previous[id].pixels)break;
@@ -127,10 +142,15 @@ __attribute__((section(".iwram.object_residency"),noinline,long_call)) int nativ
 static RESIDENT_HOT void copy16(const void*source,uintptr_t destination,unsigned count){
  /* DMA count0 means65536, not an empty transfer (blank drawings are valid). */
  if(!count)return;
- if(count<=16){const uint16_t*s=source;volatile uint16_t*d=(volatile uint16_t*)destination;for(unsigned i=0;i<count;i++)d[i]=s[i];return;}
+ if(count<16){const uint16_t*s=source;volatile uint16_t*d=(volatile uint16_t*)destination;for(unsigned i=0;i<count;i++)d[i]=s[i];return;}
  volatile uint32_t*dma=(volatile uint32_t*)0x040000D4;
  dma[2]=0;dma[0]=(uintptr_t)source;dma[1]=destination;
- __asm__ volatile("":::"memory");dma[2]=0x80000000u|count;
+ /* DMA3 only. Keep halfword alignment for packed ROM chunks, and
+  * halve the transfer count for word-aligned pairs (including OAM). */
+ unsigned control=0x80000000u|count;
+ if(!(((uintptr_t)source|destination)&3u)&&!(count&1u))
+  control=0x84000000u|(count>>1);
+ __asm__ volatile("":::"memory");dma[2]=control;
  while(dma[2]&0x80000000u){}__asm__ volatile("":::"memory");
 }
 unsigned native_object_prestage(struct NativeObjectFrame*f,uintptr_t scratch,unsigned capacity,unsigned background_bytes){

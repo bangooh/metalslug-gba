@@ -1,4 +1,5 @@
 #include "object_scene.h"
+#include "tile_video.h"
 #include "source_visit_inline.h"
 #include "play_world.h"
 #include "scene_runtime.h"
@@ -35,6 +36,9 @@ static struct NativeEntity*owner(struct NativeObjectScene*s,struct Animation*a){
  struct WeaponActor*q=entity_weapon_actor(e);return q&&a==&q->animation?e:0;
 }
 struct Count {struct NativeObjectScene*s;unsigned forced,admitted,reflection,part;};
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 static int count_part(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
  struct Count*c=ctx;struct NativeSourceStripBudget*q=&c->s->strips;
  unsigned before=q->records,keys=q->keys;
@@ -211,8 +215,10 @@ struct TileProbe {
  int gx,gy,bias_x,bias_y;
  unsigned strips,player_seen,single_count,skip,upper;
  const uint8_t*single[12];
- /* Lower bound on the bottom 16 scanlines, excluding the HUD. */
- int32_t band[17];
+ /* Difference array, modulo 65536. At 128 entries the largest
+  * possible prefix sum is 128 * (10 + 2 * 128), below 65536. */
+ uint16_t band[161];
+ unsigned visible;
 };
 static int probe_part(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
  struct TileProbe*q=ctx;
@@ -262,19 +268,11 @@ static int probe_part(void*ctx,unsigned map,const struct NativeObjectPlacement*p
    if(x>=240||y>=160||x+bw<=0||y+bh<=0)continue;
    /* Clip exactly as the normal OAM path. A shared tile still
     * incurs a separate scanline cost for each visible instance. */
-   if(q->upper){
-    if(y<16){
-     unsigned top=y<0?0:y,end=y+bh>=16?16:y+bh;
-     int cost=affine?10+bw*2:bw;
-     q->band[top]+=cost;q->band[end]-=cost;
-    }
-    continue;
-   }
-   if(y+bh>144){
-    unsigned top=y<144?0:y-144,end=y+bh>=160?16:y+bh-144;
-    int cost=affine?10+bw*2:bw;
-    q->band[top]+=cost;q->band[end]-=cost;
-   }
+   unsigned top=y<0?0:(unsigned)y,end=y+bh>160?160:(unsigned)(y+bh);
+   unsigned cost=affine?10+bw*2:bw;
+   q->band[top]+=cost;q->band[end]-=cost;
+   q->visible++;
+   if(q->upper)continue;
 #ifdef ROM_GRAPHICS
    if(!player&&(c->byte_offset>NATIVE_SCALED_PIXEL_BYTES||
       (unsigned)(w*h/2)>NATIVE_SCALED_PIXEL_BYTES-c->byte_offset))return 0;
@@ -317,15 +315,15 @@ static __attribute__((noinline)) int same_tile(const uint8_t*a,const uint8_t*b){
 static int tile_shortage(struct NativeObjectScene*s,unsigned skip,unsigned upper){
  struct NativeObjectFrame*f=&s->frame;
  if(s->fault||f->fault||s->collecting||!s->resolved||f->dense_layout)return 0;
- struct TileProbe q={.f=f,.skip=skip,.upper=upper};
+ struct TileProbe q={.f=f,.skip=skip,.upper=upper,.visible=f->count};
  if(upper){
-  /* Include the already-materialized FIX prefix in top-line cost. */
+  /* Include the already-materialized FIX prefix in the visible line costs. */
   static const uint8_t dim[3][4][2]={{{8,8},{16,16},{32,32},{64,64}},{{16,8},{32,8},{32,16},{64,32}},{{8,16},{8,32},{16,32},{32,64}}};
   for(unsigned i=0;i<f->count;i++){
    unsigned a=f->objects[i].attr0,y=a&255;
-   if(y>=16||a>>14>=3||(a&768))continue;
+   if(y>=160||a>>14>=3||(a&768))continue;
    const uint8_t*d=dim[a>>14][f->objects[i].attr1>>14];
-   q.band[y]+=d[0];if(y+d[1]<16)q.band[y+d[1]]-=d[0];
+   q.band[y]+=d[0];if(y+d[1]<160)q.band[y+d[1]]-=d[0];
   }
  }
 #ifndef NATIVE_SCREEN_ROUNDING
@@ -351,8 +349,9 @@ static int tile_shortage(struct NativeObjectScene*s,unsigned skip,unsigned upper
   }
  }
  if(!s->world->session||s->world->session->state!=SESSION_FINAL){
-  int used=0;
-  for(unsigned y=0;y<16;y++){
+  if(q.visible>NATIVE_OBJ_LIMIT)return 1;
+  uint16_t used=0;
+  for(unsigned y=0;y<160;y++){
    used+=q.band[y];
    if(used>1210){
     for(unsigned i=0;i<s->count;i++)if(s->draws[i].cosmetic)return 1;
@@ -375,13 +374,11 @@ static int tile_shortage(struct NativeObjectScene*s,unsigned skip,unsigned upper
  return f->tile_count>f->tile_budget||
         (f->tile_count+fixed_tiles>f->tile_budget&&native_probe_fix_tiles(f,fixed));
 }
-struct Emit {struct NativeObjectScene*scene;struct NativeSourceStripBudget*budget;struct NativeObjectDraw*draw;uint8_t forced,skip_cosmetics;uint16_t cached_strips;};
-static int emit(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
- struct Emit*c=ctx;
- int admitted=c->cached_strips==65535?native_source_strips_map(c->budget,map,p,c->forced):native_source_strips_cached(c->budget,c->cached_strips,c->forced);
- if(admitted<0)return fail(c->scene,NOS_QUEUE);if(!admitted)return 1;
- if(c->draw->approved_skip||(c->skip_cosmetics&c->draw->cosmetic))return 1;
- struct NativeObjectPlacement place=*p;
+struct Emit {struct NativeObjectScene*scene;struct NativeSourceStripBudget*budget;struct NativeObjectDraw*draw;uint8_t forced,skip_cosmetics;uint8_t phase_x,phase_y,pool_priority;};
+/* A captured part already has a private, mutable placement. Only the
+ * source visitor callback needs to copy its borrowed placement. */
+static inline __attribute__((always_inline)) int submit_part(struct Emit*c,unsigned map,struct NativeObjectPlacement*p){
+
 #ifndef NATIVE_SCREEN_ROUNDING
  /* World-locked 75% rounding (missions). Source sprite positions are screen
   * coordinates (world - ground scroll). floor(3*screen/4) rounds them
@@ -389,33 +386,42 @@ static int emit(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
   * world-fixed sprite drifted 1px against the background in 3 of every 4
   * scroll phases. Round in world space, then subtract the BG's own scroll:
   * sprites then step together with the ground layer. */
- if(m1_overlay_kind==1&&c->scene->world->scene_runtime){
-  const struct SceneMapPlane*g=&c->scene->world->scene_runtime->maps.planes[0];
-  int gx=(int16_t)(g->x>>16),gy=(int16_t)(g->y>>16);
-  /* floor(3(x+g)/4) - ceil(3g/4); ceil(3g/4) == -floor(-3g/4). */
-  int sx=native_scale75(place.x+gx)+native_scale75(-gx);
-  int sy=native_scale75(place.y+gy)+native_scale75(-gy);
-  if(c->draw->player_layer==3)sx+=(int16_t)c->draw->player_owner;
-  /* Invert floor(3*x/4) exactly (object_video applies native_screen_*).
-   * Division by 3 as a reciprocal multiply (exact for |n|<98302; Thumb has
-   * no divide instruction and this runs for every emitted part). */
-  int n=sx*4;place.x=n>=0?(int)(((unsigned)n+2u)*43691u>>17):-(int)(((unsigned)-n)*43691u>>17);
-  n=sy*4;place.y=n>=0?(int)(((unsigned)n+2u)*43691u>>17):-(int)(((unsigned)-n)*43691u>>17);
- }else
+ if(((-(unsigned)p->x)&3u)<c->phase_x)p->x--;
+ if(((-(unsigned)p->y)&3u)<c->phase_y)p->y--;
 #endif
  if(c->draw->player_layer==3){
-  int pixel=native_screen_x(place.x)+(int16_t)c->draw->player_owner;
+  int pixel=native_screen_x(p->x)+(int16_t)c->draw->player_owner;
   /* Invert floor(3*x/4) exactly, including negative screen coordinates. */
-  int n=pixel*4;place.x=n>=0?(n+2)/3:n/3;
+  int n=pixel*4;p->x=n>=0?(int)(((unsigned)n+2u)*43691u>>17):-(int)(((unsigned)-n)*43691u>>17);
  }
- if(!c->scene->config.layer(c->scene->config.context,(uint16_t)((~p->order)>>16),c->forced,&place.priority)||place.priority>3)return fail(c->scene,NOS_LAYER);
+ if(c->pool_priority)p->priority=c->pool_priority;
+ else if(!c->scene->config.layer(c->scene->config.context,(uint16_t)((~p->order)>>16),c->forced,&p->priority)||p->priority>3)return fail(c->scene,NOS_LAYER);
  /* Only final results borrow affine BG2/3. Tutorial scene13 and the tiny
   * zoom variants retain their original OBJ path and strip accounting. */
- if(map==5026&&c->scene->world->session&&c->scene->world->session->state==SESSION_FINAL&&place.zoom_x>=2&&place.zoom_y>=2)return 1;
+ if(map==5026&&c->scene->world->session&&c->scene->world->session->state==SESSION_FINAL&&p->zoom_x>=2&&p->zoom_y>=2)return 1;
  c->scene->frame.palette_exact=c->draw->palette_protected;
- if(c->draw->approved_frame!=65535){if(!native_object_approved(&c->scene->frame,native_approved_player_pixels+2048*c->draw->approved_frame,&place))return fail(c->scene,NOS_HARDWARE);}
- else if(!native_object_map(&c->scene->frame,map,&place))return fail(c->scene,NOS_HARDWARE);
+ if(c->draw->approved_frame!=65535){if(!native_object_approved(&c->scene->frame,native_approved_player_pixels+2048*c->draw->approved_frame,p))return fail(c->scene,NOS_HARDWARE);}
+ else if(!native_object_map(&c->scene->frame,map,p))return fail(c->scene,NOS_HARDWARE);
  c->scene->frame.palette_exact=0;
+ return 1;
+}
+static int emit(void*ctx,unsigned map,const struct NativeObjectPlacement*p){
+ struct Emit*c=ctx;
+ int admitted=native_source_strips_map(c->budget,map,p,c->forced);
+ if(admitted<0)return fail(c->scene,NOS_QUEUE);if(!admitted)return 1;
+ if(c->draw->approved_skip||(c->skip_cosmetics&c->draw->cosmetic))return 1;
+ struct NativeObjectPlacement place=*p;
+ return submit_part(c,map,&place);
+}
+/* Cached strips were validated when the drawing was captured. Keep the
+ * queue's record, key and empty-map checks in their original order. */
+static inline __attribute__((always_inline)) int admit_cached(struct NativeSourceStripBudget*q,unsigned n,unsigned forced){
+ if(q->fault)return -1;
+ if(q->records>=380){q->record_drops++;return 0;}
+ if(q->keys>=210){q->key_drops++;return 0;}
+ if(!n){q->empty_maps++;return 0;}
+ if(n>380u-q->records)n=380u-q->records;
+ q->records+=n;q->strips[forced!=0]+=n;q->keys++;
  return 1;
 }
 #include "tutorial_pad.inc"
@@ -475,7 +481,7 @@ int native_object_scene_try(struct NativeObjectScene*s,int skip_cosmetics,int ch
   struct NativeObjectFrame*f=&s->frame;
   unsigned prefix=f->upload_count,tiles=f->tile_count;
   tile_probes++;
-  if(tile_shortage(s,skip_cosmetics,check==5)){tile_skips++;return -1;}
+  if(tile_shortage(s,skip_cosmetics,check>=5)){tile_skips++;return -1;}
   /* Undo only appended hash entries. The prefix, OAM and palettes
    * were left intact, so FIX does not have to be prepared twice. */
   /* Probe entries use their unused tile field as a hash undo log. */
@@ -500,9 +506,22 @@ int native_object_scene_try(struct NativeObjectScene*s,int skip_cosmetics,int ch
  int can_save=check==2&&skip_cosmetics==3;
  unsigned replay=0;
  struct FixPrefix fix={s->frame.count,s->frame.upload_count,s->frame.tile_count};
+ /* Both scroll residues and the native layer policy are constant
+  * during placement, including a tail replay. Keep custom callbacks. */
+ unsigned px=0,py=0,native_pool=0;
+#ifndef NATIVE_SCREEN_ROUNDING
+ if(m1_overlay_kind==1&&s->world->scene_runtime){
+  const struct SceneMapPlane*g=&s->world->scene_runtime->maps.planes[0];
+  px=(g->x>>16)&3;py=(g->y>>16)&3;
+ }
+#endif
+ if(s->config.layer==native_tile_video_object_layer){
+  const struct NativeTileVideo*v=s->config.context;
+  native_pool=v&&!v->fault&&v->world&&v->world->video.pools.valid;
+ }
 resume:
  for(unsigned i=start;i<s->count;i++){
-  struct NativeObjectDraw*d=&s->draws[i];struct Emit ctx={s,&budget,d,d->forced_pool,skip_cosmetics,65535};uint16_t count;
+  struct NativeObjectDraw*d=&s->draws[i];struct Emit ctx={s,&budget,d,d->forced_pool,skip_cosmetics,px,py,native_pool?(d->forced_pool?1:2):0};uint16_t count;
   if(can_save&&s->frame.dense_layout==5&&d->part_first!=255&&
      (s->frame.tile_count>=740||s->frame.count>=76)){
    for(unsigned j=0;j<d->part_count;j++)if(s->parts[d->part_first+j].map==9100||s->parts[d->part_first+j].map==374){
@@ -513,11 +532,32 @@ resume:
   if(skip_cosmetics&d->cosmetic)s->cosmetic_omitted++;
   d->pose.palette=d->palette.state.colors;
   if(d->part_first!=255){
+   /* An omitted captured draw still spends the exact original strip
+    * budget, but needs no placement structures or per-part callbacks. */
+   if(d->approved_skip||(skip_cosmetics&d->cosmetic)){
+    for(unsigned j=0;j<d->part_count;j++){
+     const struct NativeCapturedPart*c=&s->parts[d->part_first+j];
+     /* Saturated captures must retraverse the map on every retry. */
+     if(c->strips==65535){
+      struct NativeObjectPlacement place={.x=c->x,.y=c->y,.flip=c->flip,
+       .zoom_x=d->pose.zoom_x,.zoom_y=d->pose.zoom_y};
+      if(native_source_strips_map(&budget,c->map,&place,d->forced_pool)<0){
+       fail(s,NOS_QUEUE);goto rejected;
+      }
+     }else if(admit_cached(&budget,c->strips,d->forced_pool)<0){
+      fail(s,NOS_QUEUE);goto rejected;
+     }
+    }
+    continue;
+   }
    for(unsigned j=0;j<d->part_count;j++){
     const struct NativeCapturedPart*c=&s->parts[d->part_first+j];
     struct NativeObjectPlacement place={.x=c->x,.y=c->y,.order=~(((uint32_t)c->priority<<16)|(d->pose.sequence+j)),
      .palette=d->pose.palette,.flip=c->flip,.priority=d->pose.gba_priority,.zoom_x=d->pose.zoom_x,.zoom_y=d->pose.zoom_y};
-    ctx.cached_strips=c->strips;if(!emit(&ctx,c->map,&place))goto rejected;
+    int admitted=c->strips==65535?native_source_strips_map(&budget,c->map,&place,ctx.forced):
+       admit_cached(&budget,c->strips,ctx.forced);
+    if(admitted<0){fail(s,NOS_QUEUE);goto rejected;}
+    if(admitted&&!submit_part(&ctx,c->map,&place))goto rejected;
    }
   }else if(!native_source_visit_resolved(d->drawing,d->drawing_flags,&d->pose,emit,&ctx,&count))goto rejected;
  }

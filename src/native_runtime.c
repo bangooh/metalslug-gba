@@ -32,13 +32,13 @@ enum NativeFrameResult native_runtime_pump(struct NativeRuntime*r,const uint16_t
  if(!r||r->fault||!r->world||!r->session||!keys)return NATIVE_FRAME_ERROR;
  if(r->link&&!r->link_consuming)return NATIVE_FRAME_ERROR;
  if(r->simulated)goto present;
- /* Overlap (local play only): start the next simulation tick without
+ /* Start the next simulation tick without
   * waiting for the pending transfer. A frame hold still blocks it, as the
-  * source pauses simulation there. Link play keeps the strict order. */
+  * source pauses simulation there. Linked input has already passed the barrier. */
 #ifdef BENCH_STRICT
  int overlap=0;
 #else
- int overlap=!r->link&&r->half_rate&&!r->session->frame_hold;
+ int overlap=r->half_rate&&!r->session->frame_hold&&(!r->link||r->link_consuming);
 #endif
  if((!r->ready&&!overlap)||(r->half_rate&&r->vblanks<=1))return NATIVE_FRAME_WAIT;
  r->vblanks=0;
@@ -73,7 +73,7 @@ enum NativeFrameResult native_runtime_pump(struct NativeRuntime*r,const uint16_t
  if(r->services.after_simulate)r->services.after_simulate();
  r->simulated=1;r->simulated_result=(uint8_t)advanced;
 present:
- if(!r->ready&&!(r->services.settled&&!r->link&&r->services.settled(r->services.video_context)))return NATIVE_FRAME_WAIT;
+ if(!r->ready&&!(r->services.settled&&r->services.settled(r->services.video_context)))return NATIVE_FRAME_WAIT;
  r->simulated=0;advanced=r->simulated_result;
  if(!r->services.prepare(r->services.video_context,r->world)){fail(r);return NATIVE_FRAME_ERROR;}
  r->waited=0;r->ready=0;

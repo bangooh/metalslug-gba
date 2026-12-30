@@ -55,7 +55,14 @@ int player_body_actions(struct PlayerBodyContext*c,unsigned gait,int crouching){
  /* $034A8A has an additional action-lock branch only in the stand frame. */
  if(!(gait==3&&(p->actor.action_flags&8))){
   if(intent==INTENT_MELEE){player_body_schedule(p,PST_MELEE);return 1;}
-  if(intent==INTENT_GRENADE){player_body_schedule(p,PST_GRENADE);return 1;}
+  if(intent==INTENT_GRENADE){
+   /* GBA playability trial. Keep a walking throw on the moving stream
+    * only when the player is still holding the walking direction. */
+   int left=p->actor.transform.facing&1;
+   int moving=(gait==1||gait==2||p->vx)&&held(c,left?PB_LEFT:PB_RIGHT)&&!held(c,PB_DOWN);
+   if(moving)p->ground_left=(uint8_t)left;
+   player_body_schedule(p,moving?PST_GRENADE_LOOP:PST_GRENADE);return 1;
+  }
   if(intent==INTENT_DOWN){player_body_schedule(p,PST_CROUCH_SHOOT);return 1;}
  }
  int up=intent==INTENT_UP,left=p->ground_left;
@@ -242,9 +249,11 @@ static int special_frame(struct PlayerBodyContext*c,enum PlayerState state,int e
   }
   p->vx=v;
  }
- /* MOVE.W after the first right check clears carry in these two source
-  * variants; the second BCC skips the left helper. Preserve that oddity. */
- if(state==PST_MELEE_ALT_WALK||state==PST_GRENADE_LOOP){p->vx=held(c,PB_RIGHT)?0x300:0;if(p->vx)face(p,0);}
+ if(state==PST_GRENADE_LOOP){
+  p->vx=held(c,p->ground_left?PB_LEFT:PB_RIGHT)?(p->ground_left?-0x300:0x300):0;
+ }
+ /* The alternate melee retains the original right-only velocity check. */
+ if(state==PST_MELEE_ALT_WALK){p->vx=held(c,PB_RIGHT)?0x300:0;if(p->vx)face(p,0);}
  if(!player_body_frame(c,&complete,state!=PST_EMPTY))return 0;
  if(complete){
   player_body_schedule(p,PST_STAND);
@@ -269,13 +278,14 @@ static int special_frame(struct PlayerBodyContext*c,enum PlayerState state,int e
  if(state==PST_MELEE_ALT)return walk_tail(c);
  if(state==PST_MELEE_ALT_WALK){p->ground_left=0;if(!player_body_actions(c,2,0))return 0;return walk_tail(c);}
  if(state==PST_GRENADE||state==PST_GRENADE_WALK||state==PST_GRENADE_LOOP){
+  if(complete&&state==PST_GRENADE_LOOP&&p->vx)player_body_schedule(p,p->ground_left?PST_LOOP_LEFT:PST_LOOP_RIGHT);
   if(!(p->actor.action_flags&4)){
    int left=p->actor.transform.facing&1;
    if(held(c,left?PB_RIGHT:PB_LEFT))player_body_schedule(p,left?PST_TURN_RIGHT:PST_TURN_LEFT);
    if(held(c,PB_DOWN))player_body_schedule(p,PST_CROUCH_ENTER);
    if(player_body_jump_pressed(&c->air,0))player_body_schedule(p,PST_JUMP);
   }
-  if(state!=PST_GRENADE_WALK){if(state==PST_GRENADE_LOOP)p->ground_left=0;if(!player_body_actions(c,state==PST_GRENADE_LOOP?2:0,0))return 0;}
+  if(state!=PST_GRENADE_WALK&&!player_body_actions(c,state==PST_GRENADE_LOOP?2:0,0))return 0;
   return state==PST_GRENADE?player_body_tail(c,PST_FALL,0,0,1,1):walk_tail(c);
  }
  if(!(p->actor.action_flags&4)){

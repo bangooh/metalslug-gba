@@ -62,7 +62,19 @@ static unsigned error_code(void){
  return owner<<24|(unsigned)world.weapons.fault<<16|stage<<8|(unsigned)(audio.fault?audio.fault:video.objects.frame.fault);
 }
 static void error(void){native_app_status.error=error_code();playing=0;native_app_status.playing=0;native_link_gba_stop();wire_active=frozen=0;linked=0;show(NFRONT_ERROR,native_app_status.error);}
-static void latch_budget(void){uint16_t ime=R16(0x04000208);R16(0x04000208)=0;native_object_scene_latch(&video.objects);R16(0x04000208)=ime;}
+static void latch_budget(void){
+ uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
+ __asm__ volatile("":::"memory");
+ struct NativeObjectScene*s=&video.objects;
+ /* A tick may start between publish and VBlank. Consume the
+  * identical staged counts once under the IRQ lock in either order. */
+ if(video.commit_pending&&s->budget_ready){
+  world.weapons.sprite_budget=(struct WeaponSpriteBudget){
+   s->staged_free[0],s->staged_pools.lower_end,s->staged_pools.upper_begin,1};
+  s->budget_ready=0;s->latched_valid=0;
+ }else native_object_scene_latch(s);
+ __asm__ volatile("":::"memory");R16(0x04000208)=ime;
+}
 static void link_offer_early(void){
  if(!linked||link.state!=NLINK_RUNNING||link.prepared)return;
  struct NativeLinkInput in={native_gba_read_keys(),0,world.scene_runtime->audio.reply,native_link_frame_checksum(&link,&world)};
@@ -161,6 +173,14 @@ static int restore_display(void){
  return native_video_prepare(&video,&world);
 }
 static int transfer_world(void){
+ /* Discard stale draw records, never the active prefix. The fixed
+  * destination layout stays identical even for a guest running a demo. */
+ struct NativeObjectScene*o=&video.objects;
+ if(!link.slot){
+  if(o->count>NATIVE_DRAW_CAPTURE_LIMIT||o->part_count>NATIVE_PART_CACHE_LIMIT)return 0;
+  for(unsigned i=o->count;i<NATIVE_DRAW_CAPTURE_LIMIT;i++)o->draws[i]=(struct NativeObjectDraw){0};
+  for(unsigned i=o->part_count;i<NATIVE_PART_CACHE_LIMIT;i++)o->parts[i]=(struct NativeCapturedPart){0};
+ }
  struct NativeSnapshotRange ranges[12]={
   {&world,sizeof(world)},{&scene,sizeof(scene)},{&session,sizeof(session)},
   {&runtime,sizeof(runtime)},{&audio,sizeof(audio)},
@@ -170,7 +190,7 @@ static int transfer_world(void){
   {&video.auto_frame,4}
  };
  unsigned count=10+m1_runtime_snapshot(&video,ranges+10);
- if(!native_snapshot_transfer(&link,ranges,count,&vblank_count,native_frontend_link_progress))return 0;
+ if(!native_snapshot_transfer(&link,ranges,count,video.objects.sync_dictionary,&vblank_count,native_frontend_link_progress))return 0;
  return restore_display();
 }
 static void join_failed(void){

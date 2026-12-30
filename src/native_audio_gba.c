@@ -46,7 +46,9 @@ __attribute__((target("thumb"),optimize("O2"),section(".iwram.audio_irq"),noinli
  if(!(R16(0x04000202)&AUDIO_IRQ))return;R16(0x04000202)=AUDIO_IRQ;
  struct NativeAudio*a=engine;if(!a)return;
  unsigned now=R16(0x04000104);played+=(uint16_t)(now-previous_timer);previous_timer=(uint16_t)now;
- if(!native_audio_audible(a,played)){native_audio_gba_stop();return;}
+ /* No pending sample-timed replies: update the same clock without a ROM call. */
+ if(!a->fault&&a->reply_read==a->reply_write)a->played_samples=played;
+ else if(!native_audio_audible(a,played)){native_audio_gba_stop();return;}
  unsigned fetched=((now>>4)+1)&4095,current=fetched>>1,blocks=(current-cursor)&2047;
  if(blocks>4){a->fault=NAUDIO_UNDERRUN;native_audio_gba_stop();return;}
  if(!blocks&&!pending_wrap)return;

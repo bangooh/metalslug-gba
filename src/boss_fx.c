@@ -3,16 +3,43 @@
  * fragments and $07C996's debris. No allocations are replaced by draw-only FX. */
 enum State {NEW,EFFECT,DEBRIS,METAL,M2_DEBRIS,PATTERN_INIT,PATTERN,DAMAGE_SMOKE1,DAMAGE_SMOKE2,DAMAGE_SMOKE3,PUFF,SPARK,DELETE};
 static void tick(struct EntityPool*,struct NativeEntity*,void*);
-static int cosmetic(enum BossFxKind kind){
- /* These are visual explosion children; damage, score, terrain destruction
-  * and child lifetimes still run. Keep every draw normally, permitting
-  * omission only on the final hardware-capacity retry. */
- if(kind==BFX_SMALL||kind==BFX_FIRE||kind==BFX_BLAST||kind==BFX_BLAST_B||kind==BFX_FIRE_BLUE||kind==BFX_FLASH)
-  return ENTITY_COSMETIC_PRESSURE;
- return kind==BFX_SMOKE||kind==BFX_M2_DEBRIS||(kind>=BFX_DEBRIS0&&kind<=BFX_METAL)||
-  (kind>=BFX_SURFACE&&kind<=BFX_WRECK2)||kind==BFX_PUFF_SMOKE||kind==BFX_METAL_HEAVY||
-  kind==BFX_CRASH_FRAGMENT||kind==BFX_SMOKE_BLUE||(kind>=BFX_DEBRIS_AD_A&&kind<=BFX_CRASH_FRAGMENT_B)||kind==BFX_DEBRIS28;
-}
+/* Constant source effect properties. A zero palette means the entity
+ * requires its own setup. The sprite-pressure rules never replace the
+ * simulation, child effects, damage or RNG. */
+struct FxInit {uint16_t animation,palette;uint8_t bounds,cosmetic;};
+static const struct FxInit fx_init[BFX_DEBRIS28+1]={
+ [BFX_SMALL]={BA_FX_SMALL,4,0,ENTITY_COSMETIC_PRESSURE},
+ [BFX_FIRE]={BA_FX_FIRE,4,2,ENTITY_COSMETIC_PRESSURE},
+ [BFX_SMOKE]={BA_FX_SMOKE,4,3,ENTITY_COSMETIC_SPARSE},
+ [BFX_BLAST]={BA_FX_BLAST,4,1,ENTITY_COSMETIC_PRESSURE},
+ [BFX_BLAST_B]={BA_FX_BLAST,0x12d,1,ENTITY_COSMETIC_PRESSURE},
+ [BFX_FIRE_BLUE]={BA_FX_FIRE,0x82,2,ENTITY_COSMETIC_PRESSURE},
+ [BFX_SMOKE_BLUE]={BA_FX_SMOKE,0x82,3,ENTITY_COSMETIC_SPARSE},
+ [BFX_FLASH]={BA_FX_FLASH,4,3,ENTITY_COSMETIC_PRESSURE},
+ [BFX_TRAIL77]={BA_FX_TRAIL77,0x145,1,0},
+ [BFX_M2_DEBRIS]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_DEBRIS0 ... BFX_WRECK2]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_PUFF_SMOKE]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_METAL_HEAVY]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_CRASH_FRAGMENT]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_DEBRIS_AD_A ... BFX_CRASH_FRAGMENT_B]={.cosmetic=ENTITY_COSMETIC_SPARSE},
+ [BFX_DEBRIS28]={.cosmetic=ENTITY_COSMETIC_SPARSE}
+};
+/* Script and turret entries are absolute effect IDs. Every other
+ * generator stores debris-relative indices. Preserve the original
+ * random sample order even when a single pattern emits a whole burst. */
+static const uint8_t*const fx_choices[BP_COUNT]={
+ [BP_TANK_DEBRIS]=boss_tank_fx_choices,[BP_TANK_EXPLOSION]=boss_tank_fx_choices,
+ [BP_WALKER_IMPACT]=boss_walker_fx_choices,
+ [BP_ROCKET_VEHICLE_DEBRIS]=boss_rocket_vehicle_fx_choices,
+ [BP_BAZOOKA_PUFF]=boss_bazooka_fx_choices,[BP_GS_DEATH]=boss_gunship_fx_choices,
+ [BP_TURRET_CANNON]=boss_turret_fx_choices,
+ [BP_SCRIPT151_0 ... BP_SCRIPT151_10]=boss_script151_choices,
+ [BP_TURRET142_HIT]=boss_turret142_choices[0],[BP_TURRET142_DEATH]=boss_turret142_choices[1]
+};
+static const uint8_t fx_absolute[BP_COUNT]={
+ [BP_SCRIPT151_0 ... BP_SCRIPT151_10]=1,[BP_TURRET142_HIT]=1,[BP_TURRET142_DEATH]=1
+};
 static int16_t word(int n){return (int16_t)(uint16_t)n;}
 static uint16_t random_word(struct WeaponWorld*w){if(!w->rng){enemy_fault(w);return 0;}return source_random_word(w->rng);}
 static uint16_t bounded(struct WeaponWorld*w,uint16_t n){if(!w->rng){enemy_fault(w);return 0;}return source_random(w->rng,n);}
@@ -34,8 +61,13 @@ static int enter(struct WeaponWorld*w,struct NativeEntity*e){
  if(a->state==DAMAGE_SMOKE2){a->hit.hp=(int16_t)((uint16_t)a->hit.hp>>1);return 1;}
  if(a->state!=NEW)return 1;
  enum BossFxKind kind=(enum BossFxKind)q->family;
- if(kind==BFX_RANDOM_DEBRIS){enemy_fault(w);return 0;} /* resolved by emitter before allocation */
- if((kind>=BFX_DEBRIS0&&kind<=BFX_DEBRIS10)||(kind>=BFX_DEBRIS_AD_A&&kind<=BFX_DEBRIS77_B)||kind==BFX_DEBRIS28){
+ if((unsigned)kind>BFX_DEBRIS28)return enemy_fault(w);
+ const struct FxInit*init=&fx_init[kind];
+ if(init->palette){
+  boss_start(q,init->animation);a->palette=init->palette;q->fx.bounds=init->bounds;
+  q->scale_x=q->scale_y=255;a->transform.facing|=random_word(w)&1;
+  a->state=EFFECT;boss_defense(q,65535);
+ }else if((kind>=BFX_DEBRIS0&&kind<=BFX_DEBRIS10)||(kind>=BFX_DEBRIS_AD_A&&kind<=BFX_DEBRIS77_B)||kind==BFX_DEBRIS28){
   unsigned index=kind>=BFX_DEBRIS_AD_A?(kind==BFX_DEBRIS_AD_A||kind==BFX_DEBRIS77_A?8:10):kind-BFX_DEBRIS0;
   if(kind==BFX_DEBRIS_AD_A||kind==BFX_DEBRIS_AD_B)boss_start(q,kind==BFX_DEBRIS_AD_A?BA_FX_SIEGE_DEBRIS_A:BA_FX_SIEGE_DEBRIS_B);
   else boss_start_entry(q,boss_fx_debris_entries[index]);
@@ -85,19 +117,7 @@ static int enter(struct WeaponWorld*w,struct NativeEntity*e){
   }
   a->palette=0x139;boss_start(q,BA_FX_SURFACE);q->fx.bounds=9;q->scale_x=q->scale_y=255;
   a->transform.facing|=random_word(w)&1;a->display_flags|=64;a->state=EFFECT;boss_defense(q,65535);
- }else if(kind==BFX_TRAIL77){
-  boss_start(q,BA_FX_TRAIL77);a->palette=0x145;q->fx.bounds=1;q->scale_x=q->scale_y=255;a->transform.facing|=random_word(w)&1;a->state=EFFECT;boss_defense(q,65535);
- }else if(kind==BFX_FLASH){
-  boss_start(q,BA_FX_FLASH);a->palette=4;q->fx.bounds=3;q->scale_x=q->scale_y=255;a->transform.facing|=random_word(w)&1;a->state=EFFECT;boss_defense(q,65535);
- }else if(kind==BFX_BLAST_B||kind==BFX_FIRE_BLUE||kind==BFX_SMOKE_BLUE){
-  boss_start(q,kind==BFX_BLAST_B?BA_FX_BLAST:kind==BFX_FIRE_BLUE?BA_FX_FIRE:BA_FX_SMOKE);a->palette=kind==BFX_BLAST_B?0x12d:0x82;q->fx.bounds=kind==BFX_BLAST_B?1:kind==BFX_FIRE_BLUE?2:3;q->scale_x=q->scale_y=255;
-  a->transform.facing|=random_word(w)&1;a->state=EFFECT;boss_defense(q,65535);
- }else{
-  static const enum BossAnimation anims[]={BA_FX_SMALL,BA_FX_FIRE,BA_FX_SMOKE,BA_FX_BLAST};
-  static const uint8_t bounds[]={0,2,3,1};if(kind>BFX_BLAST)return enemy_fault(w);
-  boss_start(q,anims[kind]);a->palette=4;q->fx.bounds=bounds[kind];q->scale_x=q->scale_y=255;
-  a->transform.facing|=random_word(w)&1;a->state=EFFECT;boss_defense(q,65535);
- }
+ }else return enemy_fault(w);
  if(outside(w,q))entity_delete(w->entities,e);return !w->fault;
 }
 static int pattern(struct WeaponWorld*w,struct NativeEntity*e){
@@ -112,8 +132,15 @@ static int pattern(struct WeaponWorld*w,struct NativeEntity*e){
    int16_t dx=owner->transform.facing&1?word(-t->dx):t->dx,dy=owner->transform.facing&1?word(-t->dy):t->dy;
    transform_integer_offset(&a->transform,word((owner->transform.x>>8)+dx-(a->transform.x>>8)),word(transform_y_up(&owner->transform)+dy-transform_y_up(&a->transform)));
   }
+  const uint8_t*choices=0;unsigned base=t->kind;
+  if(t->random){
+   choices=fx_choices[q->fx.pattern];
+   if(!choices)choices=boss_fx_choices;
+   base=fx_absolute[q->fx.pattern]?0:BFX_DEBRIS0;
+  }
   for(unsigned budget=0;budget<ENTITY_CAPACITY;budget++){
-   unsigned kind=t->kind;if(t->random){const uint8_t*choices=(q->fx.pattern==BP_TANK_DEBRIS||q->fx.pattern==BP_TANK_EXPLOSION)?boss_tank_fx_choices:q->fx.pattern==BP_WALKER_IMPACT?boss_walker_fx_choices:q->fx.pattern==BP_ROCKET_VEHICLE_DEBRIS?boss_rocket_vehicle_fx_choices:q->fx.pattern==BP_BAZOOKA_PUFF?boss_bazooka_fx_choices:q->fx.pattern==BP_GS_DEATH?boss_gunship_fx_choices:q->fx.pattern==BP_TURRET_CANNON?boss_turret_fx_choices:boss_fx_choices;kind=(q->fx.pattern>=BP_SCRIPT151_0&&q->fx.pattern<=BP_SCRIPT151_10)?boss_script151_choices[bounded(w,16)]:(q->fx.pattern==BP_TURRET142_HIT||q->fx.pattern==BP_TURRET142_DEATH)?boss_turret142_choices[q->fx.pattern==BP_TURRET142_DEATH][bounded(w,16)]:BFX_DEBRIS0+choices[bounded(w,16)];}
+   unsigned kind=base;
+   if(choices)kind+=choices[bounded(w,16)];
    struct NativeEntity*n=boss_fx_spawn(w,entity_ref(e),ENTITY_LAST_CHILD,&a->transform,(enum BossFxKind)kind);if(!n)return 0;
    int16_t dx=(int16_t)bounded(w,t->spread_x),dy=(int16_t)bounded(w,t->spread_y);
    if(a->transform.facing&1)dx=word(-dx);if(a->transform.facing&2)dy=word(-dy);
@@ -183,7 +210,7 @@ static void tick(struct EntityPool*p,struct NativeEntity*e,void*world){
 struct NativeEntity*boss_fx_spawn(struct WeaponWorld*w,struct EntityRef parent,enum EntityInsert order,const struct PlayerTransform*t,enum BossFxKind kind){
  if((unsigned)kind>BFX_DEBRIS28){enemy_fault(w);return 0;}
  struct NativeEntity*e=enemy_allocate(w,parent,order,t,tick);if(!e)return 0;
- e->cosmetic=cosmetic(kind);e->processing|=ENTITY_PROCESS_FX;
+ e->cosmetic=fx_init[kind].cosmetic;e->processing|=ENTITY_PROCESS_FX;
  e->payload.enemy.family=(uint8_t)kind;e->payload.enemy.fx=(__typeof__(e->payload.enemy.fx)){0};enemy_schedule(&e->payload.enemy,NEW);return e;
 }
 struct NativeEntity*boss_fx_pattern(struct WeaponWorld*w,struct EntityRef parent,const struct PlayerTransform*t,enum BossPattern pattern_id){
@@ -194,7 +221,7 @@ struct NativeEntity*boss_fx_pattern(struct WeaponWorld*w,struct EntityRef parent
 }
 int boss_fx_schedule(struct WeaponWorld*w,struct NativeEntity*e,enum BossFxKind kind){
  if(e->kind!=ENTITY_ENEMY||(unsigned)kind>BFX_DEBRIS28)return enemy_fault(w);
- e->cosmetic=cosmetic(kind);e->processing|=ENTITY_PROCESS_FX;
+ e->cosmetic=fx_init[kind].cosmetic;e->processing|=ENTITY_PROCESS_FX;
  e->tick=tick;e->payload.enemy.family=(uint8_t)kind;e->payload.enemy.fx=(__typeof__(e->payload.enemy.fx)){0};enemy_schedule(&e->payload.enemy,NEW);return !w->fault;
 }
 int boss_fx_transform(struct WeaponWorld*w,struct NativeEntity*e,enum BossFxKind kind){if(!boss_fx_schedule(w,e,kind))return 0;tick(w->entities,e,w);return !w->fault;}

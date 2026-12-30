@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.5](docs/releases/0.9.5.md)
+
+- Keep walking left or right when throwing a grenade with the same direction held.
+- Compress game state for drop-in co-op, skip redundant cable exchanges and acknowledge wireless data earlier.
+- Optimize Mission 6 bridge scaling, dense sprite placement, palette and terrain updates, collision checks and explosion debris.
+- Add tests for game state compression and malformed synchronization data.
+
 ## [0.9.4.1](docs/releases/0.9.4.1.md)
 
 - Detect Wireless Adapters automatically and allow guests to join a mission in progress.

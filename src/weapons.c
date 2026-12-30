@@ -289,7 +289,9 @@ static void dropped_tick(struct EntityPool*pool,struct NativeEntity*e,void*world
 }
 static int spawn_auxiliary(struct WeaponWorld*w,struct NativeEntity*parent,unsigned life){
  struct NativeEntity*e=allocate(w,entity_ref(parent),ENTITY_EFFECT,ENTITY_FIRST_CHILD,auxiliary_tick);
- if(!e)return 0;e->payload.weapon.program_kind=(uint8_t)life;return 1;
+ if(!e)return 0;
+ if(parent->kind==ENTITY_PROJECTILE&&life==LIFE_SURFACE_FOLLOW)e->processing|=ENTITY_PROCESS_SHOT_FX;
+ e->payload.weapon.program_kind=(uint8_t)life;return 1;
 }
 int weapon_spawn_vehicle_surface(struct WeaponWorld*w,struct EntityRef parent){
  struct NativeEntity*e=allocate(w,parent,ENTITY_EFFECT,ENTITY_FIRST_CHILD,auxiliary_tick);
@@ -359,7 +361,9 @@ static int bullet_init(struct WeaponWorld*w,struct NativeEntity*e){
 }
 static void bullet_impact(struct WeaponWorld*w,struct NativeEntity*e,int air){
  struct NativeEntity*child=allocate(w,entity_ref(e),ENTITY_EFFECT,ENTITY_LAST_CHILD,auxiliary_tick);
- if(!child)return;struct WeaponActor*a=&child->payload.weapon,*parent=&e->payload.weapon;
+ if(!child)return;
+ if(e->kind==ENTITY_PROJECTILE)child->processing|=ENTITY_PROCESS_SHOT_FX;
+ struct WeaponActor*a=&child->payload.weapon,*parent=&e->payload.weapon;
  a->transform=parent->transform;copy_integer_position(a,&parent->transform);
  a->palette=parent->palette==0x1d6?0x1d6:air?2:4;
  a->program_kind=LIFE_DRAW;a->variant=(uint8_t)air;

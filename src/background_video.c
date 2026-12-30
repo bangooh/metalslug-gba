@@ -369,7 +369,9 @@ static BG_ROM int stable_scroll_y(const struct NativeBackgroundFrame*f,const str
  }
  return -1;
 }
-BG_FAST int native_background_prepare(struct NativeBackgroundFrame*f,const struct NativeTileVideo*v,const struct NativePaletteWorld*p,struct NativeVideoPalette*shared,uint8_t frame,int enabled){
+/* Legacy setup runs from the cartridge. Keep the inner lookup loops
+ * in the legacy overlay while leaving the main play path resident. */
+BG_ROM int native_background_prepare(struct NativeBackgroundFrame*f,const struct NativeTileVideo*v,const struct NativePaletteWorld*p,struct NativeVideoPalette*shared,uint8_t frame,int enabled){
  if(!f)return 0;f->ready=f->fault=0;
  if(!v||v->fault||!v->world||!p||p->fault||p->world!=v->world||!shared||shared->fault||shared->ready)return fail(f,NBG_STATE);
  /* Pending retirement of occlusion keeps every cached pixel/palette.

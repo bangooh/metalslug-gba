@@ -5,7 +5,7 @@ struct NativeSnapshotStats native_snapshot_stats;
 struct Transfer {
  struct NativeLink*link;
  volatile uint8_t pending,finished;
- uint16_t received[NLINK_WORDS];
+ uint16_t received[NLINK_WIRE_WORDS];
  unsigned count;
  void (*progress)(unsigned);
 };
@@ -14,7 +14,7 @@ static void put32(uint16_t*p,uint32_t v){p[0]=(uint16_t)v;p[1]=(uint16_t)(v>>16)
 static void receive(void*ctx,const uint16_t*p,unsigned n){
  struct Transfer*t=ctx;
  if(n<7||p[0]!=MAGIC||p[1]!=n||native_link_crc(p,n-1)!=p[n-1])return;
- if(t->link->slot&&n==58&&p[2]==NLINK_PROTOCOL&&p[3]==0&&get32(p+12)==t->link->config.epoch&&(p[56]>>1)==NLCTRL_COMMIT){t->finished=1;return;}
+ if(t->link->slot&&n==8&&p[2]==(NLINK_SYNC_TAG|(NLCTRL_COMMIT<<4))&&get32(p+3)==t->link->config.epoch&&get32(p+5)==t->link->config_hash){t->finished=1;return;}
  if(p[2]!=(t->link->slot?NLINK_BULK_DATA:NLINK_BULK_ACK)||get32(p+3)!=t->link->config.epoch||t->pending)return;
  for(unsigned i=0;i<n;i++)t->received[i]=p[i];t->count=n;__asm__ volatile("":::"memory");t->pending=1;
 }
@@ -42,11 +42,11 @@ static int guest(struct Transfer*t,struct NativeSnapshot*s,volatile uint32_t*clo
   if((uint32_t)(*clock-progress)>=NLINK_TIMEOUT)return 0;
  }
 }
-static int host(struct Transfer*t,struct NativeSnapshot*s,volatile uint32_t*clock){
- struct NativeSnapshotEncoder encoder;native_snapshot_encoder(&encoder,s);
- uint32_t hash=native_snapshot_hash(s);uint16_t packet[NLINK_WORDS],sequence=0;
+static int host(struct Transfer*t,struct NativeSnapshot*s,uint32_t*dict,volatile uint32_t*clock){
+ struct NativeSnapshotEncoder encoder;native_snapshot_encoder(&encoder,s,dict);
+ uint32_t hash=native_snapshot_hash(s);uint16_t packet[NLINK_WIRE_WORDS],sequence=0;
  do{
-  unsigned n=native_snapshot_encode(&encoder,packet+10,(native_link_radio_active()?40:NLINK_WORDS)-11);if(!n)return 0;
+  unsigned n=native_snapshot_encode(&encoder,packet+10,(native_link_radio_active()?40:NLINK_WIRE_WORDS)-11);if(!n)return 0;
   packet[2]=NLINK_BULK_DATA;put32(packet+3,t->link->config.epoch);packet[5]=sequence;put32(packet+6,s->words);put32(packet+8,hash);send(packet,n+11);
   native_snapshot_stats.encoded_bytes+=n*2;native_snapshot_stats.packets++;
   uint32_t progress=*clock,retry=progress;
@@ -64,11 +64,11 @@ static int host(struct Transfer*t,struct NativeSnapshot*s,volatile uint32_t*cloc
  }while(encoder.state.position<s->words);
  return 1;
 }
-int native_snapshot_transfer(struct NativeLink*l,const struct NativeSnapshotRange*r,unsigned n,volatile uint32_t*clock,void (*progress)(unsigned)){
+int native_snapshot_transfer(struct NativeLink*l,const struct NativeSnapshotRange*r,unsigned n,uint32_t*dict,volatile uint32_t*clock,void (*progress)(unsigned)){
  struct NativeSnapshot state;if(!l||!clock||l->state!=NLINK_READY||!native_snapshot_init(&state,r,n))return 0;
  native_snapshot_stats=(struct NativeSnapshotStats){.raw_bytes=state.words*2};uint32_t started=*clock;
  struct Transfer t={.link=l,.progress=progress};native_link_gba_bulk(receive,&t);
- int result=l->slot?guest(&t,&state,clock):host(&t,&state,clock);
+ int result=l->slot?guest(&t,&state,clock):host(&t,&state,dict,clock);
  if(result&&!l->slot)l->control=NLCTRL_COMMIT;
  native_link_gba_bulk(0,0);l->age=0;native_snapshot_stats.refreshes=*clock-started;return result;
 }

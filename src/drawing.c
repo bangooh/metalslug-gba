@@ -1,6 +1,9 @@
 #include "drawing.h"
 #include "../generated/drawing-data.h"
 static const struct NativeDrawingSet*sets[32] __attribute__((section(".iwram.drawing_cache")));
+#if defined(__arm__)
+__attribute__((section(".iwram.gameplay"),noinline,long_call))
+#endif
 int native_drawing_resolve(const struct Animation*a,const struct NativeDrawing**out){
  if(!a||!out)return 0;*out=0;if(a->drawing==65535)return 1;
  if(!a->drawing_program)return 0;
