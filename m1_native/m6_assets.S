@@ -17,7 +17,7 @@ m6_maps:
 .balign 4
 .global m6_patchmaps
 m6_patchmaps:
-.incbin "generated/m6-cartridge/patches.bin"
+.incbin "generated/m6-cartridge/collapse.bin"
 .section .rodata.m6_transitions,"a",%progbits
 .balign 4
 .global m6_transitions

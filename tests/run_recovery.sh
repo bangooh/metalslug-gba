@@ -13,4 +13,5 @@ run_test autofire
 run_test autofire_hud src/session_system.c
 run_test autofire_runtime src/native_runtime.c src/source_input.c
 run_test recovery src/native_link.c
+run_test radio src/native_link.c
 python3 -m unittest discover -s tests

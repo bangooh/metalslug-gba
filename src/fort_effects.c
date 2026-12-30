@@ -1,4 +1,32 @@
 #include "fort_internal.h"
+struct FxStep {uint16_t drawing,cursor,next;uint8_t delay,flags;};
+static const struct FxStep steps[]={
+#include "../generated/fort-steps.inc"
+};
+static int ft_fx_animate(struct WeaponWorld*w,struct NativeEntity*e){
+ struct Animation*a=&e->payload.enemy.actor.animation;
+ if(a->fault||a->cursor>=sizeof(steps)/sizeof(*steps))return ft_animate(w,e);
+ const struct FxStep*s=&steps[a->cursor];
+ const unsigned flags=s->flags;
+ if(!(flags&128))return ft_animate(w,e);
+ /* A held DRAW already publishes this pose. Refresh every field on
+  * transitions, including the first draw after animation_begin. */
+ unsigned cursor=a->cursor;
+ a->complete=0;
+ if(cursor!=a->last_draw_cursor&&a->pose!=255)a->pose++;
+ if(!a->delay)a->delay=s->delay;
+ if(cursor!=s->cursor||cursor!=a->last_draw_cursor||
+    a->drawing_program!=&fort_program||a->drawing!=s->drawing||
+    a->drawing_flags!=(flags&1)){
+  a->cursor=a->last_draw_cursor=s->cursor;
+  a->drawing_program=&fort_program;a->drawing=s->drawing;a->drawing_flags=flags&1;
+ }
+ if(!animation_output_draw(a)){enemy_fault(w);return 0;}
+ if(!a->delay){a->complete=1;return 1;}
+ if(a->freeze&&!(flags&1))return 0;
+ if(!--a->delay){if(flags&2){a->complete=1;return 1;}a->cursor=s->next;}
+ return 0;
+}
 static struct NativeEntity*factory(struct WeaponWorld*w,struct NativeEntity*e,unsigned kind){
  if(kind<=FTFX_BLAST_LOW){struct NativeEntity*n=ft_child(w,e,FT_BLAST,ENTITY_LAST_CHILD);if(n)n->payload.enemy.fort.variant=(uint8_t)kind;return n;}
  if(kind>=FTFX_DEBRIS72_A&&kind<=FTFX_DEBRIS88_E){struct NativeEntity*n=ft_child(w,e,FT_DEBRIS,ENTITY_LAST_CHILD);if(n)n->payload.enemy.fort.variant=(uint8_t)(kind-FTFX_DEBRIS72_A);return n;}
@@ -28,7 +56,7 @@ int ft_effects_enter(struct WeaponWorld*w,struct NativeEntity*e){
  struct EnemyActor*q=&e->payload.enemy;struct WeaponActor*a=&q->actor;unsigned s=a->state;
  if(s==FT_PATTERN){if(q->fort.pattern>=FTP_COUNT)return enemy_fault(w);q->fort.delay=fort_patterns[q->fort.pattern].period;q->fort.remaining=fort_patterns[q->fort.pattern].life;return 1;}
  if(s==FT_CHUNK){
-  a->palette=0xf3;ft_reset(a);a->vx=(int16_t)ft_masked(w,127);if(a->vx&1)a->vx=ft_word(-a->vx);
+  a->palette=0xf3;ft_reset(a);a->vx=fx_signed_speed[ft_masked(w,127)];
   /* The source masks the signed result; it does not take abs(vx). */
   a->vy=ft_word(a->vy-((uint16_t)a->vx&127));ft_start(q,FTA_CHUNK);return !w->fault;
  }
@@ -41,7 +69,7 @@ int ft_effects_enter(struct WeaponWorld*w,struct NativeEntity*e){
   q->scale_x=q->scale_y=255;
   static const uint8_t roots[7]={FTA_DEBRIS_A,FTA_DEBRIS_B,FTA_DEBRIS_B,FTA_DEBRIS_C,FTA_DEBRIS_D,FTA_DEBRIS_E,FTA_DEBRIS_E};
   if(q->fort.variant>=7)return enemy_fault(w);ft_start(q,(enum FortAnimation)roots[q->fort.variant]);a->palette=q->fort.variant==2||q->fort.variant==6?0x88:0x72;
-  a->transform.facing|=ft_random(w)&1;a->vy=2040;a->ay=-68;a->ax=0;a->vx=(int16_t)ft_bounded(w,1023);if(a->vx&1)a->vx=ft_word(-a->vx);
+  a->transform.facing|=ft_random(w)&1;a->vy=2040;a->ay=-68;a->ax=0;a->vx=fx_signed_speed[ft_bounded(w,1023)];
   uint16_t r=ft_bounded(w,2047);a->vy=ft_word(a->vy-r);a->transform.facing|=r&1;
   if(interaction_outside(w,a,boss_fx_bounds[q->fort.variant==3?5:4],1)){entity_delete(w->entities,e);return 0;}ft_defense(q,65535);return !w->fault;
  }
@@ -52,7 +80,7 @@ int ft_effects_frame(struct WeaponWorld*w,struct NativeEntity*e,unsigned s){
  if(s==FT_PATTERN)return pattern(w,e);
  if(s==FT_DEBRIS&&a->vy<=-1280)a->vy=-1279;
  if(s!=FT_BLAST&&interaction_move(w,a,WMOVE_POINT)<0)return 0;
- if(s!=FT_DEBRIS||boss_sprite_admitted(w))done=ft_animate(w,e);
+ if(s!=FT_DEBRIS||boss_sprite_admitted(w))done=ft_fx_animate(w,e);
  const int16_t*b=s==FT_CHUNK?fort_chunk_bounds:s==FT_BLAST?fort_blast_bounds[q->fort.variant]:boss_fx_bounds[q->fort.variant==3?5:4];
  if(done||interaction_outside(w,a,b,1))entity_delete(w->entities,e);return !w->fault;
 }

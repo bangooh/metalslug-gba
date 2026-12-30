@@ -44,7 +44,22 @@ static int descendants(struct HitScene*s,struct EntityRef ref,struct HitActor*a,
  for(unsigned budget=0;index&&s->entities->nodes[index].depth>root->depth;budget++){
   if(budget>=ENTITY_CAPACITY)return fail(s,3);
   struct NativeEntity*e=&s->entities->nodes[index];uint16_t generation=e->generation;
-  if(!target(s,e,a,attack,selected))return 0;
+  /* The enemy group is the common traversal in explosions. Keep
+   * coordinate publication for ordinary actors, including unarmed ones.
+   * Inert FX have no callbacks, so skip their entire target dispatch. */
+  if(e->kind==ENTITY_ENEMY){
+   struct WeaponActor*q=&e->payload.enemy.actor;
+   if((e->processing&ENTITY_PROCESS_FX)&&(!q->defense||!q->defense_count)){
+    if(!e->active)return fail(s,4);
+    index=e->next;continue;
+   }
+   q->hit.x=(int16_t)(q->transform.x>>8);
+   q->hit.y=transform_y_up(&q->transform);q->hit.flip=q->transform.facing;
+   if(q->defense&&q->defense_count&&!(q->hit.flags&8)){
+    enum HitResult hit=hit_pair(a,attack,&q->hit,q->defense,q->defense_count,s->damage,s->world);
+    if(hit!=HIT_MISS&&selected)*selected=&q->hit;
+   }
+  }else if(!target(s,e,a,attack,selected))return 0;
   if(a->flags&2)return 1;
   /* Source damage handlers mark targets for their own next tick. Recycling
    * a target synchronously here would invalidate the original traversal. */

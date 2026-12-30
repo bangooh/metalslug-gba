@@ -7,6 +7,7 @@ from build_fingerprint import build_fingerprint
 from rom_support import elf_to_rom,fix_header
 R=Path(__file__).resolve().parents[1]
 def main():
+ runpy.run_path(str(R/'tools/precompute_collapse.py'),run_name='__main__')
  from apply_final_fonts import apply as apply_final_fonts
  apply_final_fonts()
  # The menu is a baked copy of the final opening frame. Rebuild it before
@@ -14,12 +15,16 @@ def main():
  runpy.run_path(str(R/'tools/build_title_from_opening.py'),run_name='__main__')
  from build_background_animation_row_index import build as compile_animation_rows
  compile_animation_rows(R)
+ from check_tile_probe import check as check_tile_probe
+ check_tile_probe()
+ from pack_rom_graphics import main as pack_graphics
+ pack_graphics()
  from compile_fx_steps import generate as compile_fx
  compile_fx()
  from compile_fixed_palette import generate as compile_fixed_palette
  compile_fixed_palette()
  p=argparse.ArgumentParser();p.add_argument('--cc',default=os.environ.get('ARM_CC','arm-none-eabi-gcc'));p.add_argument('--elf-only',action='store_true');p.add_argument('--incremental',action='store_true');a=p.parse_args()
- cc=shutil.which(a.cc) or a.cc;units=port_units();b=R/'build/native';b.mkdir(parents=True,exist_ok=True)
+ cc=shutil.which(a.cc) or a.cc;units=port_units()+["generated/rom-graphics.S"];b=R/'build/native';b.mkdir(parents=True,exist_ok=True)
  # Regenerate the wire fingerprint from every linked source/header/asset.
  fingerprint=build_fingerprint(R,units)
  flags=['-Itools/llvm_arm_include','-mcpu=arm7tdmi','-mthumb-interwork','-O2','-std=c11','-ffreestanding','-fno-builtin','-fno-strict-aliasing','-ffunction-sections','-fdata-sections','-fstack-usage','-Wall','-Wextra','-Werror','-Wno-misleading-indentation',*os.environ.get('NATIVE_EXTRA_CFLAGS','').split()]
@@ -32,6 +37,12 @@ def main():
   obj=b/(unit.replace('/','_')+'.o');dep=obj.with_suffix('.d');stamp=obj.with_suffix('.command.json')
   arm=unit in arm_units or unit.endswith('.S')
   command=[cc,*flags,'-Os' if unit=='src/native_inflate.c' else '-O2' if arm else '-O3','-marm' if arm else '-mthumb','-MMD','-MF',str(dep),'-c',unit,'-o',str(obj)]
+  if unit in ('src/background_tile.c','src/background_video.c','src/native_background_assets.c','src/scaled_drawing.c','src/object_video.c'):
+   command.insert(1,'-DROM_GRAPHICS')
+  if unit.endswith('.cpp'):
+   command[command.index('-std=c11')]='-std=gnu++17'
+   command[command.index('-O3')]='-Os'
+   command[1:1]=['-fno-exceptions','-fno-rtti']
   inputs=[R/unit]
   if dep.exists():inputs.extend(R/v for v in dep.read_text().replace('\\\n',' ').split(':',1)[1].split())
   if unit.endswith('.S'):

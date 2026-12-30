@@ -273,6 +273,15 @@ void m1_runtime_restore(struct NativeVideo*v){
  assets=&cartridges[program<8?catalog[program]:0];m1_runtime_load(v->bg4_replanned);
 }
 static unsigned transform(unsigned op,unsigned old){
+ /* High bit tags a pre-resolved, unconditional M3/M6 tile. */
+ if(op&32768u)return op&32767u;
+ /* Small transitions encode the exact table offset and length. */
+ if(op&16384u){
+  const uint16_t(*t)[2]=assets->transitions+(op&8191u);
+  if(t[0][0]==old)return t[0][1];
+  if((op&8192u)&&t[1][0]==old)return t[1][1];
+  return 65535;
+ }
  const struct M1Op*p=&assets->ops[op];if(p->replace!=65535)return p->replace;
  unsigned lo=0,hi=p->count;
  while(lo<hi){unsigned mid=(lo+hi)/2,n=assets->transitions[p->offset+mid][0];if(n<old)lo=mid+1;else hi=mid;}
@@ -731,8 +740,16 @@ void m1_runtime_prestage_background(struct NativeVideo*v){
 }
 unsigned m1_runtime_heavy_transfer_bytes(struct NativeVideo*v){
  struct State*s=state(v);unsigned tiles=s->stream[0].upload_count+s->stream[1].upload_count;
- if(tiles<96)return 0;
+ /* Include setup cost for fragmented streams. An isolated tile
+  * consumes a DMA setup in addition to the tile bytes. */
+ if(tiles<48)return 0;
  unsigned bytes=tiles*32+448;
+ for(unsigned g=0;g<2;g++){
+  const struct M1TileStream*t=&s->stream[g];
+  for(unsigned i=0;i<t->upload_count;i++)
+   if(!i||t->uploads[i].rom_tile!=t->uploads[i-1].rom_tile+1||
+      t->uploads[i].vram_tile!=t->uploads[i-1].vram_tile+1)bytes+=48;
+ }
  for(unsigned l=0;l<s->frame.layers;l++)for(unsigned y=0;y<32;y++)if(s->frame.dirty_rows[l]&(1u<<y))
   bytes+=2*(((s->dirty_end[l][y]+1u)&~1u)-(s->dirty_start[l][y]&~1u));
  return bytes;
@@ -756,17 +773,23 @@ M1DMA int m1_runtime_commit(struct NativeVideo*v){
  for(unsigned l=0;l<f->layers;l++){
   /* Transfer only changed columns; round outward for word-aligned DMA.
    * Adjacent whole rows can still share one DMA command. */
-  for(unsigned y=0;y<32;){
-   if(!(f->dirty_rows[l]&(1u<<y))){y++;continue;}
+  /* Skip unchanged rows without walking the whole layer in VBlank. */
+  uint32_t rows=f->dirty_rows[l];
+  while(rows){
+   unsigned y=fast_ctz(rows);
    unsigned first=y++,start=s->dirty_start[l][first]&~1u,end=(s->dirty_end[l][first]+1u)&~1u;
    if(!start&&end==32)while(y<32&&(f->dirty_rows[l]&(1u<<y))&&s->dirty_start[l][y]==0&&s->dirty_end[l][y]==32)y++;
+   rows=y==32?0:rows&(~0u<<y);
    unsigned at=first*32+start,words=((y-first-1)*32+end-start)/2;
    copy(f->maps[l]+at,0x0600e000+l*2048+at*2,words);
   }
   *(volatile uint16_t*)(0x04000008+l*2)=(((s->groups>>l)&1)<<3)|((28+l)<<8)|s->priority[l];
   *(volatile uint16_t*)(0x04000010+l*4)=f->scroll_x[l];*(volatile uint16_t*)(0x04000012+l*4)=f->scroll_y[l];f->dirty_rows[l]=0;
  }
- copy(native_display_colors(v->colors.colors,0),0x05000000,96);
+ if(v->palette_pending||!s->committed){
+  copy(native_display_colors(v->colors.colors,0),0x05000000,96);
+  v->palette_pending=0;
+ }
  s->committed_groups=s->groups&((1u<<f->layers)-1);s->committed=1;
  *(volatile uint16_t*)0x04000000=(*(volatile uint16_t*)0x04000000&~0xf00)|(((1u<<f->layers)-1)<<8);
  v->backgrounds.ready=v->colors.ready=0;return 1;

@@ -284,6 +284,14 @@ int terrain_move(struct TerrainWorld*w,struct TerrainMotion*m,enum WeaponMove po
  }
  x=word(x+dx);y_up=word(y_up+dy-1);
  if(!sample(w,m,x,y_up,&sample_data))return -1;
+ /* A point query never snaps to a slope. Evaluate the sampled
+  * occupancy once for both the return value and contact report. */
+ if(policy==WMOVE_POINT){
+  int solid=occupied(&sample_data)&&!sample_data.half->point_pass;
+  m->transform->x=x*256+fx;m->transform->y=131072-(word(y_up+1)*256+fy);
+  *contact=(struct WeaponContact){.shape=sample_data.shape,.raw=sample_data.raw,.solid=(uint8_t)solid};
+  return sample_data.shape&&solid;
+ }
  int collision=0;
  if(body){
   if(sample_data.shape==40&&m->vy>0)m->vy=0;
@@ -293,14 +301,13 @@ int terrain_move(struct TerrainWorld*w,struct TerrainMotion*m,enum WeaponMove po
    if(collision){fx=0;m->vy=m->ay=0;}
   }
  }else if(sample_data.shape&&occupied(&sample_data)&&!sample_data.half->point_pass){
-  if(policy==WMOVE_POINT)collision=1;
-  else if((dy?dy:m->vy)<0){
+  if((dy?dy:m->vy)<0){
    collision=snap_surface(w,m,x,&y_up,&sample_data,&fy);if(collision<0)return -1;if(collision)fx=0;
   }
  }
  /* $02759A adds one to the probed feet point. A successful slope snap
   * already performed that increment and substituted its fractional Y. */
- if(!collision||policy==WMOVE_POINT)y_up=word(y_up+1);
+ if(!collision)y_up=word(y_up+1);
  m->transform->x=x*256+fx;m->transform->y=131072-(y_up*256+fy);
  *contact=(struct WeaponContact){.shape=sample_data.shape,.raw=sample_data.raw,
   .solid=(uint8_t)(occupied(&sample_data)&&!sample_data.half->point_pass)};

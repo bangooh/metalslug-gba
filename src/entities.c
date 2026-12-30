@@ -16,11 +16,8 @@ struct NativeEntity*entity_get(struct EntityPool*p,struct EntityRef ref){
 struct WeaponActor*entity_weapon_actor(struct NativeEntity*e){
  if(!e)return 0;
  if(e->kind==ENTITY_SLUG)return e->payload.slug?&e->payload.slug->actor:0;
- if(e->kind==ENTITY_SLUG_AUX)return &e->payload.slug_aux.actor;
- if(e->kind==ENTITY_INTERACTION)return &e->payload.interaction.actor;
- if(e->kind==ENTITY_ENEMY)return &e->payload.enemy.actor;
- if(e->kind==ENTITY_ITEM)return &e->payload.item.actor;
- if(e->kind==ENTITY_PROJECTILE||e->kind==ENTITY_EFFECT)return &e->payload.weapon;
+ /* Inline payloads share the WeaponActor prefix checked above. */
+ if(e->kind>=ENTITY_PROJECTILE&&e->kind<=ENTITY_ENEMY)return (struct WeaponActor*)&e->payload;
  return 0;
 }
 void entities_init(struct EntityPool*p){
@@ -106,6 +103,16 @@ int entity_parent_deleting(struct EntityPool*p,const struct NativeEntity*e){
  * rules. A child can observe its parent's post-handler flags this tick. */
 static void prepare(struct EntityPool*p,struct NativeEntity*e){
  struct Animation*animation;struct HitActor*hit;uint8_t*timer,*motion,*display;
+ /* Take the common case before checking the control-only nodes. */
+ if(e->kind==ENTITY_ENEMY){
+  struct WeaponActor*a=&e->payload.enemy.actor;
+  a->hit.events&=1;a->movement_flags&=0x17;
+  if(a->animation.freeze)a->animation.freeze--;
+  if(a->display_flags&2)p->displayed_count++;
+  if(a->damage_timer)a->damage_timer--;
+  if(a->hit.invulnerable)a->hit.invulnerable--;
+  return;
+ }
  if(e->kind==ENTITY_GROUP||e->kind==ENTITY_MISSION||e->kind==ENTITY_TERRAIN_CONTACT)return;
  if(e->kind==ENTITY_PLAYER||e->kind==ENTITY_PLAYER_ARM){
   struct PlayerActionLayer*a=e->kind==ENTITY_PLAYER?&e->payload.player.actor:&e->payload.arm;
@@ -132,8 +139,9 @@ static void finish(struct NativeEntity*e){
  if(e->kind==ENTITY_PLAYER||e->kind==ENTITY_PLAYER_ARM){
   struct PlayerActionLayer*a=e->kind==ENTITY_PLAYER?&e->payload.player.actor:&e->payload.arm;
   a->hit.flags&=(uint8_t)~64;a->hit.events&=0xfa;a->movement_flags&=0x68;
- }else if(e->kind==ENTITY_PROJECTILE||e->kind==ENTITY_EFFECT||e->kind==ENTITY_SLUG||e->kind==ENTITY_SLUG_AUX||e->kind==ENTITY_ITEM||e->kind==ENTITY_INTERACTION||e->kind==ENTITY_ENEMY){
-  struct WeaponActor*a=entity_weapon_actor(e);if(!a)return;
+ }else if(e->kind>=ENTITY_PROJECTILE&&e->kind<=ENTITY_ENEMY){
+  struct WeaponActor*a=e->kind==ENTITY_SLUG?entity_weapon_actor(e):(struct WeaponActor*)&e->payload;
+  if(!a)return;
   a->hit.flags&=(uint8_t)~64;a->hit.events&=0xfa;a->movement_flags&=0x68;
  }
 }

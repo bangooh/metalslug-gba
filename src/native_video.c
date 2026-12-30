@@ -142,7 +142,15 @@ int native_video_prepare(void*ctx,struct NativePlayWorld*w){
  v->backgrounds.fade_level=hardware_fade?(fade->red*16+15)/31:0;
  const uint16_t*cartridge_palette=v->bg4_replanned?m1_runtime_palette():0;
  const uint16_t*bindings=v->bg4_replanned?m1_runtime_palette_bindings():0;
- if(v->bg4_replanned)native_palette_background(&v->background_palette,&v->palettes,cartridge_palette,bindings,v->colors.colors);
+ if(v->bg4_replanned){
+  /* Reuse the existing source revision/fade cache. Backdrop and LCD
+   * brightness are independent. Keep pending changes until IRQ commit. */
+  if(native_palette_background(&v->background_palette,&v->palettes,cartridge_palette,bindings,v->colors.colors)||
+     v->colors.colors[0]!=(backdrop?backdrop[15]:0)||
+     v->palette_brightness!=native_options.brightness||!v->commits)
+   v->palette_pending=1;
+  v->palette_brightness=native_options.brightness;
+ }
  else {v->background_palette.base=0;for(unsigned bank=0;bank<12;bank++)for(unsigned i=0;i<16;i++){
   unsigned color=(scene==14||scene==15)?ending_background_palette[profile][bank][i]:native_bg_native_palettes[profile][bank][i];
   if(fade->mode&&!hardware_fade){unsigned shaded=0;for(unsigned shift=0;shift<15;shift+=5){unsigned c=(color>>shift)&31,level=shift==0?fade->red:shift==5?fade->green:fade->blue;unsigned change=native_color_ramp[fade->mode==255?31-c:c][level];shaded|=(fade->mode==255?c+change:c-change)<<shift;}color=shaded;}
@@ -185,9 +193,16 @@ objects:
 #ifdef NO_STICKY_TIER
  first=0;
 #endif
- for(unsigned attempt=first;attempt<5;attempt++){
+ /* M6 map 9100 uses 17 entries in its tile-saving layout, but only
+  * five in the ordinary one. Try trading up to 33 extra tiles for
+  * those slots before giving up the HUD. Keep the old retries intact. */
+ int airship=w->weapons.scene_number==5;
+ unsigned last_tiles=v->objects.frame.tile_count;
+ for(unsigned attempt=first;attempt<6;attempt++){
   native_object_begin(&v->objects.frame,v->objects.config.tile_budget);
   v->objects.frame.dense_layout=attempt>=2?(attempt>=3?3:1):0;
+  if(airship&&attempt==2)v->objects.frame.dense_layout=5;
+  if(attempt==5)v->objects.frame.dense_layout=5;
   /* Retain the same existing scenery approximation budget when HUD is omitted. */
   if(v->bg4_replanned&&!v->hud_active)v->objects.frame.palette_tolerance=31;
   /* Port extra (v167): attempt 4 omits the OBJ HUD for this frame only.
@@ -200,7 +215,41 @@ objects:
    /* FIX pixels occupy at most two spans; metadata is above byte24576. */
    if(offset<24576)native_object_bridge_scratch((uint8_t*)v->fixed.pixels+offset,24576-offset);
   }
-  if(native_object_scene_append_budgeted(&v->objects,attempt>=2?3:attempt)){
+  /* Only preflight the existing M6 recovery probe. A crowded previous
+   * frame alone never justifies skipping a higher-detail attempt. */
+  /* After a full-layout failure, also check the sparse retry in
+   * this frame. A negative prediction still runs the complete pass. */
+  int check=airship&&v->bg4_replanned&&attempt==1&&(v->object_tier==2||first==0);
+  if(airship&&attempt==2&&v->bg4_replanned&&!v->hud_active)check=2;
+  /* When no sparse actors exist the full and sparse tile sets
+   * coincide. Use the existing proof before either placement. */
+  if(airship&&!attempt&&v->bg4_replanned&&last_tiles>=944&&v->objects.count>=40&&v->objects.frame.tile_count>=80){
+   unsigned i=0;
+   while(i<v->objects.count&&!(v->objects.draws[i].cosmetic&ENTITY_COSMETIC_SPARSE))i++;
+   if(i==v->objects.count)check=3;
+  }
+  /* Probe only under M6 pressure. The map is a cost hint, never
+   * sufficient to change detail or skip an attempt on its own. */
+  if(airship&&v->bg4_replanned&&attempt<2&&!check&&v->objects.count>=15){
+   unsigned jets=0;
+   for(unsigned j=0;j<v->objects.part_count;j++){
+    unsigned map=v->objects.parts[j].map;
+    if(map==9153||map==9154){check=4;break;}
+    if(map==3130&&++jets>=3){check=5;break;}
+   }
+  }
+  int placed=native_object_scene_try(&v->objects,attempt>=2?3:attempt,check);
+  /* A local suffix replay already tried layout 3, even on failure. */
+  if(check==2&&v->objects.frame.dense_layout==3)attempt=3;
+  if(placed<0){
+   if(!attempt){
+    unsigned j=0;
+    while(j<v->objects.count&&!(v->objects.draws[j].cosmetic&ENTITY_COSMETIC_SPARSE))j++;
+    if(j==v->objects.count)attempt=1;
+   }
+   continue;
+  }
+  if(placed){
    /* Capacity in tiles/OAM alone misses hardware scanline exhaustion.
     * M3/M6 collapse effects may hide structural chunks despite fitting RAM.
     * Ask the existing retry path to reduce cosmetics before publishing. */
@@ -214,7 +263,7 @@ objects:
   }
   unsigned fault=v->objects.frame.fault;
   int hud_fallback=v->bg4_replanned&&!v->hud_active;
-  if(attempt==4||(attempt==3&&!hud_fallback)||(attempt==2&&fault!=NOBJ_TILES&&!hud_fallback)||v->objects.fault!=NOS_HARDWARE||(fault!=NOBJ_TILES&&fault!=NOBJ_CAPACITY&&fault!=NOBJ_PALETTES))return fail(v);
+  if(attempt==5||(attempt==4&&(!airship||fault!=NOBJ_CAPACITY))||(attempt==3&&!hud_fallback)||(attempt==2&&fault!=NOBJ_TILES&&!hud_fallback)||v->objects.fault!=NOS_HARDWARE||(fault!=NOBJ_TILES&&fault!=NOBJ_CAPACITY&&fault!=NOBJ_PALETTES))return fail(v);
   /* Keep all simulation updates. First retry omits sparse smoke/debris;
    * the next retry uses dense ROM layouts and may omit visual explosions.
    * OAM and palette pressure need this retry too, not only tile pressure.

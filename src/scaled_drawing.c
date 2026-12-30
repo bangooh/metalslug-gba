@@ -1,8 +1,21 @@
 #include "scaled_drawing.h"
 #include "../generated/scaled-drawing-data.h"
 #include "../generated/drawing-data.h"
+#ifdef ROM_GRAPHICS
+#include "../generated/rom-count.h"
+#include "../generated/rom-bridge-horizontal.inc"
+#include "../generated/rom-blast-packed.inc"
+extern const struct NativeScaledMap rom_scaled_maps[],rom_dense_maps[];
+extern const struct NativeScaledChunk rom_chunks[];
+_Static_assert(sizeof(struct NativeScaledChunk)==12,"packed OBJ chunk layout");
+#define native_scaled_chunks rom_chunks
+#define native_scaled_maps rom_scaled_maps
+#define native_dense_maps rom_dense_maps
+#define NATIVE_SCALED_CHUNK_COUNT ROM_CHUNKS
+#else
 #include "../generated/bridge-horizontal.inc"
 #include "../generated/blast-packed.inc"
+#endif
 const struct NativeScaledMap*native_scaled_bridge_map(unsigned n){return n>=9153&&n<=9154?&bridge_horizontal_maps[n-9153]:0;}
 const struct NativeScaledMap*native_scaled_map(unsigned n){
  return native_scaled_zoom_map(n,255,255);

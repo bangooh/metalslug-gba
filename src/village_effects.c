@@ -25,7 +25,7 @@ int vg_effects_enter(struct WeaponWorld*w,struct NativeEntity*e){struct EnemyAct
   if(q->village.variant==2)a->vy=vg_masked(w,511);a->vx=vg_masked(w,q->village.variant==2?255:15);if(a->vx&1)a->vx=vg_word(-a->vx);q->village.timer=40;vg_start(q,VGA_CHUNK);break;
  case VG_FLYING:
   a->palette=q->village.variant?0xad:0x9e;vg_reset(a);p=vg_parent(w,e);if(!p)return 0;impact(a,&p->actor);a->vy=3072;a->vx=w->frame_phase&1?-256:256;
-  if(p->actor.hit.last_kind!=4){int16_t vx,vy;if(!vg_attacker_velocity(w,&p->actor,&vx,&vy))return 0;a->vx=vg_word(vx*2);a->vy=vg_word(vy*2);}a->ay=vg_word(-((vg_masked(w,511)|256)&511));vg_start_entry(q,village_flying[vg_masked(w,3)]);break;
+  if(p->actor.hit.last_kind!=4){int16_t vx=0,vy=0;if(!vg_attacker_velocity(w,&p->actor,&vx,&vy))return 0;a->vx=vg_word(vx*2);a->vy=vg_word(vy*2);}a->ay=vg_word(-((vg_masked(w,511)|256)&511));vg_start_entry(q,village_flying[vg_masked(w,3)]);break;
  case VG_DROP:{
   a->palette=10;vg_start_entry(q,village_flying[vg_masked(w,3)]);p=vg_parent(w,e);if(!p)return 0;impact(a,&p->actor);q->scale=vg_masked(w,1023)+1;interaction_priority(w,a,0x8000,20);
   uint16_t r=vg_random(w);unsigned angle=(r&62)+32;int16_t y=vg_word(boss_trig[0][angle]*((r&7)+1));y>>=2;a->vy=vg_word(((int32_t)y*q->scale)>>8);a->vx=vg_word(((int32_t)boss_trig[1][angle]*q->scale)>>8);

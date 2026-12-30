@@ -10,7 +10,7 @@ UNITS=['src/animation.c','src/entities.c','src/hitbox.c','src/hit_scene.c','src/
 def port_units():
  UNITS.extend(['src/source_strip_budget.c'])
  UNITS.extend(['src/tile_video.c','src/background_tile.c','src/video_palette.c','src/fixed_video.c','src/fixed_video_gba.c','src/tile_video_assets.S'])
- UNITS.extend(['src/native_link.c','src/native_link_gba.c','src/native_runtime_link.c','src/native_snapshot.c','src/native_snapshot_link.c'])
+ UNITS.extend(['src/radio.cpp','src/native_link.c','src/native_link_gba.c','src/native_runtime_link.c','src/native_snapshot.c','src/native_snapshot_link.c'])
  UNITS.extend(['src/native_audio.c','src/native_audio_gba.c','src/native_audio_assets.S','src/gba_interrupts.c','generated/native-audio-data.c'])
  UNITS.extend(['src/palette_video.c','src/source_drawing.c','src/object_scene.c','generated/render-data.c'])
  UNITS.extend(['src/scaled_drawing.c','generated/scaled-drawing-data.c','src/scaled_drawing_assets.S','src/object_video.c','src/object_video_gba.c'])
@@ -55,7 +55,7 @@ def main():
  rows=[];objects=[]
  for unit in units:
   obj=b/(Path(unit).stem+'.o')
-  subprocess.run([cc,*flags,'-c',unit,'-o',str(obj)],cwd=R,check=True)
+  subprocess.run([cc,*(flags if not unit.endswith(".cpp") else [x for x in flags if x!="-std=c11"]+["-std=gnu++17","-fno-exceptions","-fno-rtti"]),'-c',unit,'-o',str(obj)],cwd=R,check=True)
   objects.append(str(obj))
   rows.append(dict(source=unit,sha256=hashlib.sha256((R/unit).read_bytes()).hexdigest(),object_bytes=obj.stat().st_size))
  # Relocatable link catches duplicate definitions and connects this group.

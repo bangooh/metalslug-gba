@@ -2,7 +2,7 @@
 import hashlib,re
 def build_fingerprint(root,units):
  inputs=set(units+['src/startup.S','src/linker.ld','tools/build_fingerprint.py','tools/build_native.py','VERSION'])
- inputs.update(str(p.relative_to(root))for folder in ['src','m1_native','generated']for pattern in ['*.h','*.inc']for p in (root/folder).glob(pattern)if p.name!='native-link-build.h')
+ inputs.update(str(p.relative_to(root))for folder in ['src','m1_native','generated']for pattern in ['*.h','*.inc','rfu/*.hpp']for p in (root/folder).glob(pattern)if p.name!='native-link-build.h')
  for unit in list(inputs):
   if unit.endswith('.S'):inputs.update(re.findall(r'\.incbin\s+"([^"]+)"',(root/unit).read_text()))
  digest=hashlib.sha256()

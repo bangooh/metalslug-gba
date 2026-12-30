@@ -17,10 +17,11 @@ static int16_t word(int n){return (int16_t)(uint16_t)n;}
 static uint16_t random_word(struct WeaponWorld*w){if(!w->rng){enemy_fault(w);return 0;}return source_random_word(w->rng);}
 static uint16_t bounded(struct WeaponWorld*w,uint16_t n){if(!w->rng){enemy_fault(w);return 0;}return source_random(w->rng,n);}
 static int outside(struct WeaponWorld*w,struct EnemyActor*q){return interaction_outside(w,&q->actor,boss_fx_bounds[q->fx.bounds],1);}
+#include "../generated/fx-launch.inc"
 static void metal_velocity(struct WeaponWorld*w,struct EnemyActor*q,unsigned base){
- struct WeaponActor*a=&q->actor;uint16_t r=random_word(w);unsigned angle=(r&62)+base;
- int16_t y=word(boss_trig[0][angle]*((r&7)+1));y>>=2;
- a->vy=word(((int32_t)y*q->scale)>>8);a->vx=word(((int32_t)boss_trig[1][angle]*q->scale)>>8);
+ struct WeaponActor*a=&q->actor;uint16_t r=random_word(w);/* The high RNG bits do not affect angle or magnitude. */
+ const int16_t*pair=launch[base==80][r&63];
+ a->vy=word(((int32_t)pair[1]*q->scale)>>8);a->vx=word(((int32_t)pair[0]*q->scale)>>8);
  if((int8_t)random_word(w)<=0){a->vx=word(a->vx*((random_word(w)&3)+2))>>1;a->vy=word(a->vy*((random_word(w)&3)+2))>>1;}
  q->fx.launch_y=a->vy;a->ay=-48;
 }
@@ -40,7 +41,7 @@ static int enter(struct WeaponWorld*w,struct NativeEntity*e){
   else boss_start_entry(q,boss_fx_debris_entries[index]);
   a->palette=kind==BFX_DEBRIS28?0x28:kind==BFX_DEBRIS_AD_A||kind==BFX_DEBRIS_AD_B?0xad:kind>=BFX_DEBRIS77_A?0x77:index==6||index==7?11:10;
   q->scale_x=q->scale_y=255;a->transform.facing|=random_word(w)&1;
-  a->vy=2040;a->ay=-68;a->ax=0;int16_t vx=(int16_t)bounded(w,1023);if(vx&1)vx=word(-vx);a->vx=vx;
+  a->vy=2040;a->ay=-68;a->ax=0;a->vx=fx_signed_speed[bounded(w,1023)];
   uint16_t r=bounded(w,2047);a->vy=word(a->vy-r);a->transform.facing|=r&1;
   q->fx.bounds=(index==4||index==7||index==8)?5:4;a->state=DEBRIS;boss_defense(q,65535);
  }else if(kind==BFX_SPARK_DRIFT||kind==BFX_SPARK_SCATTER){
@@ -69,7 +70,7 @@ static int enter(struct WeaponWorld*w,struct NativeEntity*e){
  }else if(kind==BFX_DAMAGE_SMOKE||kind==BFX_DAMAGE_SMOKE_BODY){
   struct NativeEntity*p=entity_get(w->entities,e->parent);struct WeaponActor*owner=entity_weapon_actor(p);if(!owner)return enemy_fault(w);
   a->hit.hp=(int16_t)((uint16_t)owner->hit.hp>>1);q->fx.delay=255;q->fx.blink=kind==BFX_DAMAGE_SMOKE;
-  boss_start(q,BA_GS_SMOKE_MARK);boss_animate(w,e,0);a->state=DAMAGE_SMOKE1;return !w->fault;
+  boss_start(q,BA_GS_SMOKE_MARK);boss_fx_animate(w,e);a->state=DAMAGE_SMOKE1;return !w->fault;
  }else if(kind==BFX_PUFF_SMOKE||kind==BFX_PUFF_FIRE){
   boss_start(q,kind==BFX_PUFF_FIRE?BA_GS_FIRE:BA_GS_SMOKE);a->palette=13;a->transform.priority++;
   a->vx=a->vy=a->ax=a->ay=0;transform_integer_copy(&a->transform,&a->transform);
@@ -152,28 +153,28 @@ static void tick(struct EntityPool*p,struct NativeEntity*e,void*world){
  case PUFF:{
   int16_t r=(int16_t)random_word(w),delta=(uint16_t)r&1023;if(r<=0)delta=word(-delta);
   q->fx.bounces=word(q->fx.bounces+delta);a->vx=word(boss_trig[0][(uint16_t)q->fx.bounces>>8]*2);
-  if(interaction_move(w,a,WMOVE_POINT)<0)return;if(boss_animate(w,e,0))enemy_schedule(q,DELETE);
+  if(interaction_move(w,a,WMOVE_POINT)<0)return;if(boss_fx_animate(w,e))enemy_schedule(q,DELETE);
   if((int16_t)--q->fx.remaining<=0||interaction_outside(w,a,boss_fx_bounds[8],1))enemy_schedule(q,DELETE);return;
  }
  case SPARK:
-  if(interaction_move(w,a,WMOVE_POINT)<0)return;if(q->fx.remaining==10)a->damage_timer=20;boss_animate(w,e,0);
+  if(interaction_move(w,a,WMOVE_POINT)<0)return;if(q->fx.remaining==10)a->damage_timer=20;boss_fx_animate(w,e);
   if(outside(w,q)||!--q->fx.remaining)entity_delete(p,e);return;
  case EFFECT:
   /* $044048 only reconstructs camera-relative coordinates. */
-  done=boss_animate(w,e,0);break;
+  done=boss_fx_animate(w,e);break;
  case DEBRIS:
   if(a->vy<=-1280)a->vy=-1279;if(interaction_move(w,a,WMOVE_POINT)<0)return;
-  if(boss_sprite_admitted(w))done=boss_animate(w,e,0);break;
+  if(boss_sprite_admitted(w))done=boss_fx_animate(w,e);break;
  case METAL:{
   int collision=interaction_move(w,a,WMOVE_FALL);if(collision<0)return;
   if(collision){a->ay=-48;a->vx>>=2;q->fx.launch_y>>=1;a->vy=q->fx.launch_y;if(--q->fx.bounces<=0)enemy_schedule(q,DELETE);}
   int animate=q->fx.initial_bounces==q->fx.bounces;
   if(!animate)animate=++q->fx.blink&1;
-  if(animate&&boss_sprite_admitted(w))boss_animate(w,e,0);
+  if(animate&&boss_sprite_admitted(w))boss_fx_animate(w,e);
   if(outside(w,q))enemy_schedule(q,DELETE);return;
  }
  case M2_DEBRIS:{
-  if(interaction_move(w,a,WMOVE_FALL)<0)return;boss_animate(w,e,0);
+  if(interaction_move(w,a,WMOVE_FALL)<0)return;boss_fx_animate(w,e);
   if(interaction_outside(w,a,boss_fx_bounds[8],1))enemy_schedule(q,DELETE);return;
  }
  default:enemy_fault(w);return;

@@ -1,3 +1,8 @@
+/* Round Q9 to nearest, ties to even. Identical quantization at event
+ * boundaries and on the normal path. Signed shifts are arithmetic on ARM. */
+static inline int rounded_pcm(int x){
+ return (x+255+((x>>9)&1))>>9;
+}
 #include "native_audio.h"
 #include "../generated/audio_ima_fast.h"
 #include "../generated/native-audio-tempo.h"
@@ -217,7 +222,7 @@ static AUDIO_ROM __attribute__((noinline)) int mix_ordered(struct NativeAudio*a,
    for(unsigned j=0;j<active_count;j++)if(active[j]->asset)mix+=voice_slow(a,active[j]);
    if(a->fault){MUSIC_SAVE();return 0;}
   }
-  mix>>=9;
+  mix=rounded_pcm(mix);
   if(mix>127){mix=127;clipped++;}if(mix< -128){mix=-128;clipped++;}
   out[i]=(int8_t)mix;mixed++;
  }
@@ -364,7 +369,7 @@ AUDIO_FAST int native_audio_mix(struct NativeAudio*a,int8_t*out,unsigned count){
  }
  /* Passes 3+4 fused (perf): PCM SFX sum, headroom, clip, store. */
  uint32_t clipped=0;
-#define STORE(expr) do{int y_=(expr)>>9;if(y_>127){y_=127;clipped++;}if(y_< -128){y_=-128;clipped++;}out[i]=(int8_t)y_;}while(0)
+#define STORE(expr) do{int y_=rounded_pcm(expr);if(y_>127){y_=127;clipped++;}if(y_< -128){y_=-128;clipped++;}out[i]=(int8_t)y_;}while(0)
  if(pcm_count==0){for(unsigned i=0;i<count;i++)STORE(acc[i]);}
  else if(pcm_count==1){const int8_t*s0=pcm[0];for(unsigned i=0;i<count;i++)STORE(acc[i]+s0[i]*256);}
  else{for(unsigned i=0;i<count;i++){int x=acc[i];for(unsigned k=0;k<pcm_count;k++)x+=pcm[k][i]*256;STORE(x);}}

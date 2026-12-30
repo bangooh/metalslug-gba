@@ -8,7 +8,11 @@ from pathlib import Path
 import re
 ROOT = Path(__file__).resolve().parents[1]
 def generate():
-    source = (ROOT/'generated/boss-programs.c').read_text().split('static const struct AnimationCommand commands[]={',1)[1].split('};',1)[0]
+    compile_steps('boss','fx-steps.inc')
+    compile_steps('fort','fort-steps.inc')
+
+def compile_steps(program,filename):
+    source = (ROOT/f'generated/{program}-programs.c').read_text().split('static const struct AnimationCommand commands[]={',1)[1].split('};',1)[0]
     commands = [x.split(',') for x in re.findall(r'\{([^{}]+)\}',source)]
     plans=[]
     for start in range(len(commands)):
@@ -27,7 +31,7 @@ def generate():
                 plan=(target,at,nxt,delay,flags);break
             else: break
         plans.append('{'+','.join(map(str,plan))+'}')
-    target=ROOT/'generated/fx-steps.inc'; text=',\n'.join(plans)+'\n'
+    target=ROOT/'generated'/filename; text=',\n'.join(plans)+'\n'
     if not target.exists() or target.read_text()!=text: target.write_text(text)
     print(f'{len(plans)} FX plans, {sum(not p.endswith(",0}") for p in plans)} eligible')
 if __name__=='__main__': generate()

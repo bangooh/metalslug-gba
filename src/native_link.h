@@ -46,6 +46,8 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*);
 /* Actual16-bit wired multiplayer, two cartridges. Hardware slot is selected
  * by cable parent/first-child, not user input. Timer2 is the pacing clock. */
 int native_link_gba_init(struct NativeLink*,const struct NativeLinkConfig*);
+int native_link_radio_init(struct NativeLink*,const struct NativeLinkConfig*,unsigned);
+int native_link_radio_active(void);
 int native_link_gba_poll(void);
 int native_link_gba_leave_complete(void);
 void native_link_gba_irq(void);

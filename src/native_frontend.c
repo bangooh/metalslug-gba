@@ -28,7 +28,7 @@ static char glyph(unsigned value){
 /* Small version label for the title's lower-left corner: a 3x5 pixel face
  * (narrower than the 8x8 HUD font), drawn into three spare BG0 tiles after
  * the 96 font tiles and shown with the font's white (bank 15, index 1). */
-#define NATIVE_VERSION_LABEL "V 0.9.3"
+#define NATIVE_VERSION_LABEL "V 0.9.4"
 static void version_label(void){
  static const uint8_t glyphs[][5]={ /* rows, bit2 = leftmost column */
   {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,1,2,2},{7,5,7,5,7},{7,5,7,1,7},
@@ -101,13 +101,22 @@ void native_frontend_show(enum NativeFrontendScreen screen,unsigned selection,co
   break;
  }
  case NFRONT_CONTROLS:
-  text(9,2,"HOW TO PLAY");text(3,5,"D-PAD   MOVE / AIM");text(3,7,"A       JUMP");text(3,9,"B       FIRE");text(3,11,"R       GRENADE");text(3,13,"START   PAUSE / CONTINUE");text(2,17,"A: TUTORIAL   B: TITLE");break;
+  text(9,2,"HOW TO PLAY");text(3,5,"D-PAD   MOVE / AIM");text(3,7,"A       JUMP");text(3,9,"B       FIRE");text(3,11,"R       GRENADE");text(3,13,"START   PAUSE / CONTINUE");text(3,15,"L+R     WIRELESS TITLE");text(2,17,"A: TUTORIAL   B: TITLE");break;
  case NFRONT_RANKING:
   text(9,1,"HIGH SCORES");text(2,3,"RANK   NAME      SCORE");
   if(table)for(unsigned i=0;i<10;i++){
    number(3,5+i,table[i].rank,2,0);char name[4];for(unsigned j=0;j<3;j++)name[j]=glyph(table[i].name[j]);name[3]=0;
    text(10,5+i,name);number(18,5+i,table[i].packed_score,8,1);
   }text(9,18,"B: TITLE");break;
+ case NFRONT_RADIO:
+  text(5,3,"WIRELESS ADAPTER");
+  if(!detail){text(4,7,"A     HOST AS MARCO");text(4,9,"START JOIN AS TARMA");}
+  else if(detail==1)text(4,8,"WAITING FOR PLAYER 2");
+  else if(detail==2)text(5,8,"SEARCHING FOR HOST");
+  else if(detail==3){text(6,7,"PLAYER 2 READY");text(6,10,"A  START GAME");}
+  else if(detail==4)text(5,8,"WAITING FOR HOST");
+  else {text(4,7,"CHECK YOUR ADAPTER");text(4,10,"A OR START TO RETRY");}
+  text(5,15,"B  RETURN TO TITLE");break;
  case NFRONT_LINK_WAIT:
   text(7,3,"2 PLAYER LINK");text(6,7,"CONNECTED AS 2P");text(5,10,"WAITING FOR MASTER");text(3,14,"GAME STARTS AUTOMATICALLY");break;
  case NFRONT_LINK_SYNC:

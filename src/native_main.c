@@ -192,6 +192,9 @@ static int service_link(void){
  if(!native_link_gba_poll()){
   if(frozen){join_failed();return 1;}
   if(linked){unsigned reason=link.state;native_link_gba_stop();wire_active=playing=linked=0;native_app_status.playing=native_app_status.linked=0;show(NFRONT_LINK_ERROR,reason);return 1;}
+  if(native_link_radio_active()){
+   unsigned reason=link.state;native_link_gba_stop();wire_active=0;show(NFRONT_LINK_ERROR,reason);return 1;
+  }
   /* A passive listener has no partner yet, or a peer was unplugged. */
   arm_link();if(!playing&&screen==NFRONT_LINK_WAIT)show(NFRONT_TITLE,0);return 0;
  }
@@ -203,7 +206,8 @@ static int service_link(void){
   if((!playing||demo||presentation)&&role!=lobby_role){
    playing=demo=presentation=0;native_app_status.playing=native_app_status.demo=0;
    native_audio_gba_init(&audio);menu_music();lobby_role=role;
-   show(link.slot?NFRONT_LINK_WAIT:NFRONT_TITLE,1);
+   if(native_link_radio_active())show(NFRONT_RADIO,link.slot?4:3);
+   else show(link.slot?NFRONT_LINK_WAIT:NFRONT_TITLE,1);
   }
  }
  if(link.slot){
@@ -241,11 +245,30 @@ static void merge_rankings(void){
  }
  for(unsigned i=0;i<10;i++){rankings[i].owner=0;rankings[i].rank=i+1;}
 }
+static unsigned rank_pending;
 static void menu_input(uint16_t keys,uint16_t edges){
  (void)keys;
+ if(screen!=NFRONT_TITLE)rank_pending=0;
+ if(screen==NFRONT_RADIO){
+  if(edges&2){title();return;}
+  if(!wire_active&&(edges&9)){
+   unsigned join=(edges&8)!=0;
+   struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
+   struct NativeSessionConfig c=config(3,0);struct NativeLinkConfig wire;
+   c.difficulty=native_options.difficulty;
+   wire_active=native_link_config(&wire,&c,&rng,vblank_count)&&native_link_radio_init(&link,&wire,join);
+   show(NFRONT_RADIO,wire_active?1+join:5);
+  }else if(wire_active&&link.agreed&&!link.slot&&(edges&1))begin_game(0);
+  return;
+ }
  if(screen==NFRONT_TITLE){
+  if(selection<TITLE_COUNT&&(keys&0x300)==0x300&&(edges&0x300)&&(!wire_active||!link.agreed)){
+   rank_pending=0;native_link_gba_stop();wire_active=lobby_role=0;show(NFRONT_RADIO,0);return;
+  }
   unsigned options=selection>=TITLE_COUNT,row=native_menu_row(selection);
   if(edges)screen_age=0;
+  if(options||(edges&255))rank_pending=0;
+  if(!options&&(edges&0x300))rank_pending=1;
   if(edges&0xc0){
    selection=native_menu_move(selection,edges&64);row=native_menu_row(selection);
    native_frontend_menu(row,options);
@@ -259,7 +282,7 @@ static void menu_input(uint16_t keys,uint16_t edges){
    else start_game(row);
   }else if(edges&4)start_game(1);
   else if(edges&2)show(NFRONT_CONTROLS,0);
-  else if(edges&0x300)present(NPRESENT_RANKING);
+  else if(rank_pending&&!(keys&0x300)){rank_pending=0;present(NPRESENT_RANKING);}
   else if(screen_age>=600&&(!wire_active||!link.agreed)){solo(1,0);demo_index^=1;}
  }else if(screen==NFRONT_CONTROLS){if(edges&9)present(NPRESENT_TUTORIAL);else if(edges&2)title();}
  else if(screen==NFRONT_LINK_WAIT){(void)edges;}

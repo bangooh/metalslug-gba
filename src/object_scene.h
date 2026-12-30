@@ -59,6 +59,8 @@ int native_object_scene_stage(struct NativeObjectScene*);
 int native_object_scene_append(struct NativeObjectScene*);
 /* Retry only an exhausted hardware frame; still account for every source
  * strip and keep cosmetic actors alive in the simulation. */
+/* -1 means a proven tile overflow. The caller must start a new frame. */
+int native_object_scene_try(struct NativeObjectScene*,int skip_cosmetics,int check);
 int native_object_scene_append_budgeted(struct NativeObjectScene*,int skip_cosmetics);
 int native_object_scene_commit(struct NativeObjectScene*);
 #endif

@@ -17,3 +17,7 @@ Python packages (Pillow, NumPy, SciPy, Capstone, Unicorn), the host toolchain, a
 ## Original game and platform
 
 Original Metal Slug game content and Neo Geo BIOS material remain subject to their respective rights holders' rights. Game Boy Advance belongs to Nintendo. No original game or BIOS download is provided and no endorsement is implied.
+
+## GBA Wireless Adapter
+
+The headers in [src/rfu](src/rfu) come from [gba-link-connection](https://github.com/afska/gba-link-connection/tree/e4095caec70e778c351542a48bc35c7d2d2f3a50/lib) by Rodrigo Alfonso. The [MIT license](src/rfu/LICENSE) is included.

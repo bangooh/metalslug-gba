@@ -1,3 +1,4 @@
+#include "rom_graphics.h"
 #include "native_background_assets.h"
 #include "../generated/native-bg-assets.h"
 #include "../generated/tile-video-data.h"
@@ -29,13 +30,13 @@ __attribute__((section(".iwram.native_assets"),noinline,long_call)) unsigned nat
  if(x>=width||y>=height)return 0xffffffffu;
  for(unsigned i=0;i<r->variants;i++){
   const struct NativeBgVariant*v=&native_bg_variants[r->map_first+i];if(v->profile!=65535&&v->profile!=profile)continue;
-  unsigned at=v->offset+y*width+x,page=native_bg_map_pages[at>>3];
+  unsigned at=v->offset+y*width+x,page=BG_PAGE(at>>3);
   const uint8_t*p=native_bg_map_data+page*24+(at&7)*3;return p[0]|(unsigned)p[1]<<8|(unsigned)p[2]<<16;
  }
  native_bg_boundary_failure[0]=3;native_bg_boundary_failure[1]=region;native_bg_boundary_failure[2]=profile;native_bg_boundary_failure[3]=x|(y<<16);return 0xffffffffu;
 }
 unsigned native_bg_opacity_mask(unsigned block,unsigned flip){
- unsigned m=native_bg_base_opacity[block];
+ unsigned m=bg_opacity_index(block);
  if(flip&1){m=((m&0x5555)<<1)|((m>>1)&0x5555);m=((m&0x3333)<<2)|((m>>2)&0x3333);}
  if(flip&2)m=((m&15)<<12)|((m&240)<<4)|((m&3840)>>4)|((m&61440)>>12);
  return m;

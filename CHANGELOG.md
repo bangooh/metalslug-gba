@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.4](docs/releases/0.9.4.md)
+
+- Add experimental two-player GBA Wireless Adapter support from the title screen.
+- Highlight controls in the tutorial and optimize effects, background processing, sprite allocation and audio.
+
 ## [0.9.3](docs/releases/0.9.3.md)
 
 - Add eight difficulty levels for Marco and Tarma. Keep LEVEL 4 as the default and for demos.

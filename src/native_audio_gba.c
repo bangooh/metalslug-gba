@@ -66,6 +66,9 @@ __attribute__((target("thumb"),optimize("O2"),section(".iwram.audio_irq"),noinli
  }
  while(blocks--){unsigned at=(cursor&7)*BLOCK;
   if(!native_audio_mix(a,ring+at,BLOCK)){native_audio_gba_stop();return;}
-  if(at<GUARD)for(unsigned i=0;i<BLOCK;i++)ring[RING+at+i]=ring[at+i];cursor=(cursor+1)&2047;
+  /* Both offsets are word aligned. Mirror one complete mixed block
+   * before advancing the cursor, keeping FIFO phase and ordering intact. */
+  if(at<GUARD)__builtin_memcpy(ring+RING+at,ring+at,BLOCK);
+  cursor=(cursor+1)&2047;
  }
 }

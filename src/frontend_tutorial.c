@@ -54,19 +54,8 @@ int frontend_tutorial_init(struct NativePlayWorld*w,struct NativeEntity*root){
  struct PlayerTransform t=frontend_transform(k,96,369,2);
  if(!slug(w)||!play_world_add_player(w,0,&t,PST_FALL))return 0;
  struct PlayerBodyState*p=w->weapons.players[0];p->actor.display_flags&=~16;p->actor.hit.flags|=64;
- struct NativeEntity*e=frontend_allocate(k,entity_ref(root),FR_DIRECTION,64,299,0xb1,0xe000,FRA_DIRECTION);if(!e)return 0;e->payload.enemy.actor.display_flags|=64;
- static const uint16_t palettes[]={0xae,0xaf,0xb0,0xb2};
- /* Button sprites stay A=red, B=yellow, R=green, L=blue, shown left-to-right
-  * B,A,L,R. 0.9.1: GBA B fires and A jumps, so the A sprite now lights on
-  * the source jump input and the B sprite on the source fire input. */
- for(unsigned i=0;i<4;i++){
-  unsigned x=112+48*(i^1u),action=i<2?i^1u:i;
-  e=frontend_allocate(k,entity_ref(root),FR_BUTTON,x,299,palettes[i],0xe000,FRA_BUTTON);if(!e)return 0;e->payload.enemy.actor.display_flags|=64;e->payload.enemy.frontend.mask=16u<<action;
-  struct NativeEntity*lit=frontend_allocate(k,entity_ref(e),FR_LIT,x,299,palettes[i],0xe000,FRA_LIT1+i);if(!lit)return 0;lit->payload.enemy.actor.display_flags|=64;
- }
- /* L is now the third button: move its 24px FIX cross left by36px. */
- if(!result_rect(k,0x317,0x2e80,4,4,1))return 0;
- e=frontend_allocate(k,entity_ref(root),FR_ANCHOR,224,344,0x97,0x8000,FRA_ANCHOR);if(!e)return 0;e->payload.enemy.frontend.cell=0x85;
+ /* The controller is drawn directly from the scripted input stream. */
+ struct NativeEntity*e=frontend_allocate(k,entity_ref(root),FR_ANCHOR,224,344,0x97,0x8000,FRA_ANCHOR);if(!e)return 0;e->payload.enemy.frontend.cell=0x85;
  return 1;
 }
 int frontend_tutorial_tick(struct NativePlayWorld*w,struct NativeEntity*e){
@@ -96,9 +85,6 @@ int frontend_tutorial_tick(struct NativePlayWorld*w,struct NativeEntity*e){
   w->results.edges[0]=q->frontend.edges;w->results.start[0]=q->frontend.held;w->raw_inputs_valid=1;
   scene_runtime_follow_players(w->scene_runtime,w);frontend_animate(k,e);break;
  }
- case FR_DIRECTION:{struct EnemyActor*r=parent(w,e);if(!r)return 0;uint16_t graph=frontend_directions[r->frontend.held&15];if(graph!=65535){animation_begin(&a->animation,graph);a->movement_flags|=32;}frontend_animate(k,e);break;}
- case FR_BUTTON:{struct EnemyActor*r=parent(w,e);if(!r)return 0;if(r->frontend.edges&q->frontend.mask){q->frontend.latch=1;frontend_start(q,FRA_PRESSED);}if(!(r->frontend.held&q->frontend.mask)&&q->frontend.latch){q->frontend.latch=0;frontend_start(q,FRA_RELEASED);}frontend_animate(k,e);break;}
- case FR_LIT:frontend_animate(k,e);break;
  case FR_ANCHOR:{
   struct EnemyActor*r=parent(w,e);if(!r)return 0;
   if(r->frontend.page){if(r->frontend.page>=44)return enemy_fault(k);if(q->frontend.page!=r->frontend.page){q->frontend.page=r->frontend.page;const uint16_t*page=frontend_pages[1][q->frontend.page];q->frontend.stream=page[0];q->frontend.cell=page[1]+1;q->frontend.index=q->frontend.clock=0;}if(!text(w,e))return 0;}

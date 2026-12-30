@@ -1,3 +1,4 @@
+#include "rom_graphics.h"
 #include "background_tile.h"
 #include "../generated/tile-video-data.h"
 __attribute__((section(".iwram.background"),noinline,long_call)) uint32_t native_background_key(const struct NativeTileCell*c,uint8_t frame,int enabled,unsigned x,unsigned y){
@@ -5,9 +6,9 @@ __attribute__((section(".iwram.background"),noinline,long_call)) uint32_t native
  unsigned a=c->attributes,bank=(a>>4)&15,tile=c->tile;
  if(bank>1)return UINT32_MAX;
  if(enabled){if(a&8)tile=(tile&~7u)|(frame&7);else if(a&4)tile=(tile&~3u)|(frame&3);}
- unsigned index=native_bg_lookup[(bank<<16)|tile];if(index>=NATIVE_BG_TILE_COUNT)return UINT32_MAX;
+ unsigned index=bg_tile_index((bank<<16)|tile);if(index>=NATIVE_BG_TILE_COUNT)return UINT32_MAX;
  unsigned flip=a&3;if(flip&1)x=2-x;if(flip&2)y=2-y;
- unsigned block=native_bg_fragments[index][y*3+x];if(block>=NATIVE_BG_BLOCK_COUNT)return UINT32_MAX;
+ unsigned block=bg_fragment(index*9,y*3+x);if(block>=NATIVE_BG_BLOCK_COUNT)return UINT32_MAX;
  return block<<10|(a>>8)<<2|flip;
 }
 int native_background_block(const struct NativeTileCell*c,uint8_t frame,int enabled,unsigned x,unsigned y,uint8_t out[8]){

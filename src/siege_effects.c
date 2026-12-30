@@ -46,7 +46,7 @@ int sg_effects_enter(struct WeaponWorld*w,struct NativeEntity*e){
  struct EnemyActor*q=&e->payload.enemy;struct WeaponActor*a=&q->actor;struct EnemyActor*p;q->entry=0;
  switch(a->state){
  case SG_PATTERN:if(q->siege.pattern>=SGP_COUNT)return enemy_fault(w);q->siege.delay=siege_patterns[q->siege.pattern].period;q->siege.remaining=siege_patterns[q->siege.pattern].life;break;
- case SG_CHUNK:a->palette=11;sg_reset(a);a->vy=sg_masked(w,511);a->ay=-16;a->vx=sg_masked(w,255);if(a->vx&1)a->vx=sg_word(-a->vx);q->siege.timer=40;sg_start(q,SGA_CHUNK);break;
+ case SG_CHUNK:a->palette=11;sg_reset(a);a->vy=sg_masked(w,511);a->ay=-16;a->vx=fx_signed_speed[sg_masked(w,255)];q->siege.timer=40;sg_start(q,SGA_CHUNK);break;
  case SG_FLYING:
   a->palette=0xad;sg_reset(a);p=sg_parent(w,e);if(!p)return 0;
   a->transform.x=(int32_t)p->actor.hit.impact_x*256;a->transform.y=(512-(int32_t)p->actor.hit.impact_y)*256;

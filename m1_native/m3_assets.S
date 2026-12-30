@@ -17,7 +17,7 @@ m3_maps:
 .balign 4
 .global m3_patchmaps
 m3_patchmaps:
-.incbin "generated/m3-cartridge/patches.bin"
+.incbin "generated/m3-cartridge/collapse.bin"
 .section .rodata.m3_transitions,"a",%progbits
 .balign 4
 .global m3_transitions

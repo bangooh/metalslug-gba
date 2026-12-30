@@ -207,6 +207,16 @@ int native_palette_attach(struct NativePaletteWorld*p,struct NativePlayWorld*w){
  w->video.palette_cycle=native_palette_blend;w->video.actor_palette_cycle=native_actor_palette_blend;
  w->video.palette_frame=native_palette_frame;return 1;
 }
+/* Live slots and captures are aligned and exactly 13 words long. */
+static inline __attribute__((always_inline)) void copy_state(struct NativePaletteState*dst,const struct NativePaletteState*src){
+#if defined(__arm__) && defined(__thumb__)
+ _Static_assert(sizeof(*src)==52,"palette snapshot layout");
+ __asm__ volatile(".rept 3\nldmia %1!, {r2-r5}\nstmia %0!, {r2-r5}\n.endr\nldr r2, [%1]\nstr r2, [%0]"
+  : "+&l"(dst),"+&l"(src) : : "r2","r3","r4","r5","memory");
+#else
+ *dst=*src;
+#endif
+}
 int native_palette_capture(struct NativePaletteWorld*p,struct EntityRef owner,uint16_t source,uint8_t flags,unsigned fixed_slot,struct NativePaletteCapture*c){
  if(!p||p->fault||!c||!p->world)return 0;
  const struct NativePaletteState*state;
@@ -217,14 +227,14 @@ int native_palette_capture(struct NativePaletteWorld*p,struct EntityRef owner,ui
  }
  /* One immutable snapshot. Avoid zeroing it, copying RGB into it, and then
   * overwriting that RGB with a second complete state copy for every DRAW. */
- c->state=*state;c->owner=owner;c->slot=(uint16_t)fixed_slot;c->fixed=fixed_slot!=65535;return 1;
+ copy_state(&c->state,state);c->owner=owner;c->slot=(uint16_t)fixed_slot;c->fixed=fixed_slot!=65535;return 1;
 }
 int native_palette_resolve_capture(struct NativePaletteWorld*p,struct NativePaletteCapture*c){
  if(!p||p->fault||!c||!c->state.valid)return 0;
- if(c->fixed){if(!native_palette_slot(p,c->slot))return fail(p);c->state=p->slots[c->slot];return 1;}
+ if(c->fixed){if(!native_palette_slot(p,c->slot))return fail(p);copy_state(&c->state,&p->slots[c->slot]);return 1;}
  if(c->owner.index>=ENTITY_CAPACITY)return fail(p);
  const struct NativePaletteState*s=&p->actors[c->owner.index];
- if(s->valid&&s->generation==c->owner.generation&&s->serial==c->state.serial)c->state=*s;
+ if(s->valid&&s->generation==c->owner.generation&&s->serial==c->state.serial)copy_state(&c->state,s);
  else step(&c->state,&p->fade,1,1);
  /* Native retained-state adaptation: a queued image keeps its known RGB
   * binding through deletion/rebinding and receives this frame's fade once.

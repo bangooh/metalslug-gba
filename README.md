@@ -1,6 +1,8 @@
-# Metal Slug GBA 0.9.3 — local ROM builder
+# Metal Slug GBA 0.9.4 — local ROM builder
 
-[**v0.9.3 release notes**](docs/releases/0.9.3.md) — OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
+[**v0.9.4 release notes**](docs/releases/0.9.4.md) — Experimental two-player Wireless Adapter mode, GBA tutorial button highlights and M3/M6 rendering improvements. Hold **L + R** at the title on both systems, press **A** to host and **START** to join. Press **A** on the host when ready. Physical adapter testing is pending.
+
+OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
 
 Choose 1P START for Marco or 2P START for Tarma. OPTION also changes auto fire, brightness (1–5) and screen flash (OFF, LOW, FULL). These three settings default to OFF, 1 and LOW. See [recovery notes](RECOVERY.md).
 
@@ -63,7 +65,7 @@ Place these BIOS members at the ZIP root, not inside a subfolder. A BIOS archive
 
 ## Build
 
-Validated on Linux x86-64 with Python 3.12, host GCC/G++, Git, and **GNU Arm Embedded GCC 14.2.Rel1**. Install these tools first. Other compiler versions and native Windows/macOS builds have not been validated; Windows users can use a Linux environment such as WSL.
+Validated on Linux x86-64 with Python 3.12, host GCC/G++, Git, and **GNU Arm Embedded GCC 14.2.Rel1 (C/C++17)**. Install these tools first. Other compiler versions and native Windows/macOS builds have not been validated; Windows users can use a Linux environment such as WSL.
 
 ```sh
 python3 -m venv .venv
@@ -76,11 +78,11 @@ The builder checks the original input hashes before conversion. Required ZIP mem
 
 After installing dependencies, conversion and compilation run without network downloads. Allow several GB of disk space and several minutes. `.work/input` stages your local ROM members and the bundled decoders; it is not an external checkout.
 
-Output: `dist/metal-slug-gba-native-v0.9.3.gba`
+Output: `dist/metal-slug-gba-native-v0.9.4.gba`
 
 ## Verification
 
-Host tests used temporary data for menu, HUD and link checks. A full 0.9.3 ROM build and hardware tests are pending. Use the same build on both consoles for link play. The [standalone build audit](audit/standalone-build.json) covers 0.9.0 only.
+Host tests used temporary data for menu, HUD and link checks. The ROM builds with the ARM C++17 frontend installed alongside GCC. Wireless Adapter hardware testing is pending. Use the same build on both consoles for link play. The [standalone build audit](audit/standalone-build.json) covers 0.9.0 only.
 
 ## Rights and credits
 

@@ -33,13 +33,18 @@ struct NativeObjectFrame {
  uint16_t palette_protected;uint8_t palette_merges,palette_exact,palette_tolerance,palette_merge_error;
  uint16_t palette_spills; /* Pressure-only sharing; occupies former ARM tail padding. */
  uint16_t tile_compactions;
- uint8_t dense_layout; /* bit0: dense ROM layout; bit1: tile-only row clipping */
+ uint8_t dense_layout; /* bit0: dense ROM layout; bit1: tile-only row clipping; bit2: compact OAM for 9100 */
  uint8_t compact_clean; /* perf: uploads[0..n) are mutually distinct since the last compaction (former tail padding). */
 };
+int native_probe_fix_tiles(const struct NativeObjectFrame*,unsigned);
 void native_object_begin(struct NativeObjectFrame*,unsigned tile_budget);
 /* Call after writing palettes[]/palette_used[]/palette_count directly. */
 void native_object_palette_touch(void);
 void native_object_bridge_scratch(void*,unsigned);
+/* Short-lived checkpoint in the unused part of the bridge buffer.
+ * Any later bridge allocation that touches it invalidates the copy. */
+void *native_object_tail_save(const struct NativeObjectFrame*);
+int native_object_tail_restore(struct NativeObjectFrame*,const void*);
 int native_object_reserve_exact_palette(struct NativeObjectFrame*,const uint16_t*);
 /* Entirely clipped/transparent maps consume no OAM/palettes/VRAM. Capacity
  * and missing metadata are explicit faults, never silent sprite dropping. */

@@ -10,6 +10,7 @@ void boss_attack_binding(struct EnemyActor*,unsigned);
 int boss_animate(struct WeaponWorld*,struct NativeEntity*,BossCallbackFn);
 int boss_fx_animate(struct WeaponWorld*,struct NativeEntity*);
 int boss_sprite_admitted(struct WeaponWorld*);
+extern const int16_t fx_signed_speed[1024];
 enum BossFxKind {BFX_SMALL,BFX_FIRE,BFX_SMOKE,BFX_BLAST,BFX_M2_DEBRIS,BFX_RANDOM_DEBRIS,
  BFX_DEBRIS0,BFX_DEBRIS1,BFX_DEBRIS2,BFX_DEBRIS3,BFX_DEBRIS4,BFX_DEBRIS5,BFX_DEBRIS6,BFX_DEBRIS7,
  BFX_DEBRIS8,BFX_DEBRIS9,BFX_DEBRIS10,BFX_METAL,BFX_SURFACE,BFX_SURFACE20,BFX_SURFACE40,

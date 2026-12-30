@@ -1,5 +1,18 @@
 #include "object_video.h"
 #include "../generated/object-masks.h"
+#ifdef ROM_GRAPHICS
+struct RomPlacement {
+ int16_t flip_x,flip_y;
+ uint16_t colors;
+ uint8_t attr0_hi,attr1_hi;
+};
+_Static_assert(sizeof(struct RomPlacement)==8,"placement ABI");
+extern const struct NativeScaledChunk rom_chunks[];
+extern const struct RomPlacement rom_placement[];
+extern const uint8_t native_scaled_sprite_pixels[];
+extern const uint16_t rom_masks[][2];
+#define native_chunk_masks rom_masks
+#endif
 #include "../generated/approved-player-data.h"
 _Static_assert(sizeof(void*)!=4||sizeof(struct NativeObjectFrame)<=4352,"OBJ frame budget");
 static uint8_t *bridge_scratch;static unsigned bridge_capacity,bridge_used;
@@ -14,6 +27,23 @@ static int fail(struct NativeObjectFrame*f,unsigned reason){if(f&&!f->fault)f->f
 #define PALETTE_MEMO 8
 static uint16_t memo_mask[PALETTE_MEMO];static uint8_t memo_slot[PALETTE_MEMO],memo_count,memo_next;
 void native_object_palette_touch(void){memo_count=0;}
+static void *tail_space(void){
+ if(!bridge_scratch||bridge_used>bridge_capacity||
+    bridge_capacity-bridge_used<sizeof(struct NativeObjectFrame))return 0;
+ return bridge_scratch+bridge_used;
+}
+void *native_object_tail_save(const struct NativeObjectFrame*f){
+ void *p=tail_space();
+ if(p)__builtin_memcpy(p,f,sizeof *f);
+ return p;
+}
+int native_object_tail_restore(struct NativeObjectFrame*f,const void*p){
+ if(!p||p!=tail_space())return 0;
+ __builtin_memcpy(f,p,sizeof *f);
+ native_object_palette_touch();
+ f->dense_layout=3;
+ return 1;
+}
 void native_object_begin(struct NativeObjectFrame*f,unsigned budget){
  if(!f)return;native_object_bridge_scratch(0,0);f->mutable_generation=0;f->count=f->upload_count=f->tile_count=f->palette_count=f->affine_count=f->ready=f->fault=0;
  f->tile_budget=budget<=NATIVE_OBJ_TILE_LIMIT?budget:0;f->dense_layout=0;
@@ -111,6 +141,21 @@ selected:
  /* 0..15 is a reclaimed bank, 16..31 directly selects a stable palette. */
  return from<16?(int)from:16+(int)to;
 }
+/* First shared opaque index, numbered from 1 after dropping
+ * transparent bit zero. Empty banks all use the same query. */
+static const uint8_t first_opaque[256]={
+ 0,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 6,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 7,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 6,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 8,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 6,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 7,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+ 6,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,5,1,2,1,3,1,2,1,4,1,2,1,3,1,2,1,
+};
+static inline __attribute__((always_inline)) unsigned first_color(unsigned b){
+ return (b&255)?first_opaque[b&255]:8+first_opaque[b>>8];
+}
 #define PALETTE_REMEMBER(slot_) do{unsigned k_=memo_count<PALETTE_MEMO?memo_count++:(memo_next++&(PALETTE_MEMO-1));memo_mask[k_]=(uint16_t)mask;memo_slot[k_]=(uint8_t)(slot_);}while(0)
 static __attribute__((section(".iwram.obj_index_palette"),optimize("O2"),target("arm"),noinline,long_call)) int palette(struct NativeObjectFrame*f,const uint16_t*p,unsigned mask){
  if(!p){fail(f,NOBJ_METADATA);return -1;}
@@ -128,9 +173,9 @@ static __attribute__((section(".iwram.obj_index_palette"),optimize("O2"),target(
  for(unsigned i=0;i<f->palette_count;i++){
   if(!f->palette_used[i])continue;
   unsigned common=mask&f->palette_used[i],b=common>>1;const uint16_t*bank=f->palettes[i];
-  /* v171: unrelated palettes almost always differ at their first common
+  /* Unrelated palettes almost always differ at their first common
    * index; test it before the ordered walk (same accept/reject set). */
-  if(b){unsigned j=1,t=b;if(!(t&0xff)){t>>=8;j+=8;}if(!(t&0xf)){t>>=4;j+=4;}if(!(t&3)){t>>=2;j+=2;}if(!(t&1))j++;if(bank[j]!=c[j])continue;}
+  if(b){unsigned j=first_color(b);if(bank[j]!=c[j])continue;}
   for(unsigned j=1;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
   if(b)continue;
   if(common==mask){if(f->palette_exact)f->palette_protected|=1u<<i;PALETTE_REMEMBER(i);return (int)i;}
@@ -140,10 +185,10 @@ static __attribute__((section(".iwram.obj_index_palette"),optimize("O2"),target(
  if(best>=0){for(unsigned j=1,b=mask>>1;b;j++,b>>=1)if(b&1)f->palettes[best][j]=c[j];f->palette_used[best]|=mask;if(f->palette_exact)f->palette_protected|=1u<<best;memo_count=0;PALETTE_REMEMBER(best);return best;}
  /* Keep actor colors at their previous hardware indices whenever this
   * needs no extra bank compared with the normal compatible-bank packing. */
- int slot=-1,empty=-1;
+ int slot=-1,empty=-1;unsigned first=first_color(mask>>1);
  for(unsigned i=0;i<16;i++)if(!f->palette_used[i]){
   if(empty<0)empty=i;unsigned b=mask>>1;const uint16_t*bank=f->palettes[i];
-  if(b){unsigned j=1,t=b;if(!(t&0xff)){t>>=8;j+=8;}if(!(t&0xf)){t>>=4;j+=4;}if(!(t&3)){t>>=2;j+=2;}if(!(t&1))j++;if(bank[j]!=c[j])continue;}
+  if(b&&bank[first]!=c[first])continue;
   for(unsigned j=1;b;j++,b>>=1)if((b&1)&&bank[j]!=c[j])break;
   if(!b){slot=i;break;}
  }
@@ -189,14 +234,98 @@ static int contained_tiles(const struct NativeObjectUpload*u,const uint8_t*p,uns
  }
  return equal_pixels(u->pixels,p,count*32)?0:-1;
 }
+/* FIX uses mutable tiles and may share texture data. Only add
+ * ranges that cannot be reused by any other submitted upload. */
+int native_probe_fix_tiles(const struct NativeObjectFrame*f,unsigned fixed){
+ /* Actor spans are in ROM. Only equal-length byte matches can
+  * alias FIX. Group by length once instead of scanning every actor
+  * per mutable upload. Retain exact containment within FIX. */
+ uint8_t head[65]={0},next[128];
+ unsigned tiles=f->tile_count;
+ for(unsigned j=fixed;j<f->upload_count;j++){
+  unsigned size=f->uploads[j].count;
+  if(size>64)return 0;
+  next[j]=head[size];head[size]=j+1;
+ }
+ for(unsigned i=0;i<fixed;i++){
+  const struct NativeObjectUpload*a=&f->uploads[i];
+  if(a->count>64)return 0;
+  unsigned j;
+  for(j=0;j<fixed;j++){
+   const struct NativeObjectUpload*b=&f->uploads[j];
+   if(i==j||b->count<a->count)continue;
+   if(contained_tiles(b,a->pixels,a->count)>=0)break;
+  }
+  if(j<fixed)continue;
+  for(j=head[a->count];j;j=next[j-1])
+   if(contained_tiles(&f->uploads[j-1],a->pixels,a->count)>=0)break;
+  if(!j){tiles+=a->count;if(tiles>f->tile_budget)return 1;}
+ }
+ return 0;
+}
 /* perf: content fingerprint of a texture (3 sampled words). Equal bytes give
  * equal fingerprints, so a mismatch proves two textures differ. */
 static unsigned texture_print(const uint8_t*p,unsigned count){
- unsigned bytes=count*32,o[3]={(bytes/4)&~3u,(bytes/2)&~3u,bytes-4},h=count;
- for(unsigned k=0;k<3;k++){const uint8_t*q=p+o[k];uint32_t w=((uintptr_t)q&3u)?(uint32_t)q[0]|(uint32_t)q[1]<<8|(uint32_t)q[2]<<16|(uint32_t)q[3]<<24:*(const uint32_t*)q;h=(h<<5|h>>27)^w;}
- return (h^h>>16)&65535u;
+ /* Only a rejection filter. Confirm every hit against all bytes. */
+ unsigned mid=count*16;
+ if((uintptr_t)p&3u){unsigned v=0;for(unsigned i=0;i<4;i++)v|=(unsigned)(p[mid+i]^p[mid/2+i]^p[count*32-4+i])<<(8*i);return v^(v>>16);}
+ const uint32_t*w=(const uint32_t*)p;
+ unsigned v=w[count*4]^w[count*2]^w[count*8-1];
+ return v^(v>>16);
 }
-static __attribute__((noinline)) int compact_tiles(struct NativeObjectFrame*f){
+#if defined(__arm__)
+__attribute__((section(".iwram.pack"),noinline,long_call,optimize("Os")))
+#endif
+static unsigned pack_intervals(struct NativeObjectFrame*f,const uint8_t*perm,
+ uint8_t*pos,uint16_t*new_tile,unsigned largest,unsigned requested){
+ unsigned before=f->upload_count,clean=f->compact_clean,count=0,tiles=0;
+ if(clean>before)clean=0;
+ /* Use the transient upload index as two independent chains.
+  * Keep the smallest matching index, as in the stable linear scan. */
+ uint8_t*pages=(uint8_t*)f->scratch.uploads,*prints=pages+128;
+ uint8_t*next_page=prints+128,*next_print=next_page+128;
+ /* A parent spans at most two pages. Only its own start page
+  * and the previous page can contain a matching texture start. */
+ unsigned shift=5;while((1u<<shift)<largest*32u)shift++;
+ for(unsigned i=0;i<128;i++)f->scratch.uploads[i]=0x8080;
+ for(unsigned i=0;i<before;i++){
+  struct NativeObjectUpload value=f->uploads[perm[i]];
+  unsigned j=count;int offset=-1;
+  uintptr_t at=(uintptr_t)value.pixels,page=at>>shift;
+  unsigned print=texture_print(value.pixels,value.count);
+  unsigned signature=(print^(print>>7))&127;
+  for(unsigned k=prints[signature];k<count;k=next_print[k]){
+   const struct NativeObjectUpload*u=&f->uploads[perm[pos[k]]];
+   if(u->count!=value.count)break;
+   if(perm[i]<clean&&perm[pos[k]]<clean)continue;
+   if(equal_pixels(u->pixels,value.pixels,value.count*32)){j=k;offset=0;}
+  }
+  /* Equal lengths are already handled by the content chain. */
+  if(value.count<largest){
+   for(unsigned d=0;d<2;d++){
+    uintptr_t pg=page-d;
+    for(unsigned k=pages[(pg^(pg>>7))&127];k<count;k=next_page[k]){
+     if(k>=j||(perm[i]<clean&&perm[pos[k]]<clean))continue;
+     const struct NativeObjectUpload*u=&f->uploads[perm[pos[k]]];
+     uintptr_t st=(uintptr_t)u->pixels;
+     if(at>=st&&at-st<=(u->count-value.count)*32u&&!((at-st)&31u)){
+      j=k;offset=(int)((at-st)/32u);
+     }
+    }
+   }
+  }
+  if(j==count){
+   if(tiles+value.count+requested>f->tile_budget)return 0;
+   unsigned key=(page^(page>>7))&127;
+   pos[count]=i; /* pos is free until OAM remapping */
+   next_page[count]=pages[key];pages[key]=count;
+   next_print[count]=prints[signature];prints[signature]=count;
+   new_tile[i]=tiles;tiles+=value.count;count++;}
+  else new_tile[i]=new_tile[pos[j]]+(unsigned)offset;
+ }
+ return count<<16|tiles;
+}
+static __attribute__((noinline)) int compact_tiles(struct NativeObjectFrame*f,unsigned requested){
  uint16_t old_tile[128],old_count[128],new_tile[128];
  /* perf: interval starts in pre-sort order (increasing when uploads were
   * appended/compacted normally) and each one's position after the sort. */
@@ -204,59 +333,51 @@ static __attribute__((noinline)) int compact_tiles(struct NativeObjectFrame*f){
  unsigned before=f->upload_count,count=0,tiles=0,old_total=f->tile_count;
  /* perf: compaction depends only on the upload set. Uploads are only ever
   * appended between compactions, so an unchanged count means the same,
-  * already compacted set: nothing to reclaim. Pairs that were both present
-  * at the last compaction are known distinct and never contained in one
-  * another, so only pairs involving a newer upload need comparing. */
+  * already compacted set: nothing to reclaim. */
  unsigned clean=f->compact_clean;
  if(clean>before)clean=0;
  if(before==clean)return 0;
- /* The upload hash is rebuilt below; until then its storage holds the
-  * kept entries' fingerprints [0,128) and clean flags [128,256). */
- uint16_t*kept_print=f->scratch.uploads,*kept_clean=f->scratch.uploads+128;
- int ordered=1;unsigned largest=0;
- for(unsigned i=0;i<before;i++){unsigned c=f->uploads[i].count;start[i]=f->uploads[i].tile;if(c>largest)largest=c;if(i&&start[i]<start[i-1]+f->uploads[i-1].count)ordered=0;}
- /* Largest first so smaller exact subtextures can reuse their storage. */
+ /* Sort indices only. A failed attempt never needs a physical
+  * permutation, ordered interval check or OAM remapping. */
+ unsigned largest=0;
+ uint8_t bucket[128]={0};
+ for(unsigned i=0;i<before;i++){
+  unsigned n=f->uploads[i].count;
+  if(n>largest)largest=n;
+  if(n<128)bucket[n]++;
+ }
  if(largest<128){
-  /* perf: stable counting sort (same order as the insertion sort), then
-   * one in-place permutation of the 8-byte entries. */
-  uint8_t bucket[128];for(unsigned c=0;c<=largest;c++)bucket[c]=0;
-  for(unsigned i=0;i<before;i++)bucket[f->uploads[i].count]++;
   unsigned at=0;for(unsigned c=largest+1;c-->0;){unsigned n=bucket[c];bucket[c]=(uint8_t)at;at+=n;}
   for(unsigned i=0;i<before;i++)perm[bucket[f->uploads[i].count]++]=(uint8_t)i;
+ }else{
+  for(unsigned i=0;i<before;i++){
+   unsigned j=i;
+   while(j&&f->uploads[perm[j-1]].count<f->uploads[i].count){perm[j]=perm[j-1];j--;}
+   perm[j]=i;
+  }
+ }
+ unsigned packed=pack_intervals(f,perm,pos,new_tile,largest,requested);
+ if(!packed)return 0;
+ count=packed>>16;tiles=packed&65535;
+ /* tile_pressure already checked every original upload for a
+  * matching interval. The survivors are a subset of those uploads.
+  * If there is still no room, the caller discards the whole attempt.
+  * Do not remap OAM or rebuild a lookup table that cannot be used. */
+ if(tiles>=old_total||tiles+requested>f->tile_budget||count>=NATIVE_OBJ_LIMIT)return 0;
+ int ordered=1;
+ for(unsigned i=0;i<before;i++){
+  start[i]=f->uploads[i].tile;
+  if(i&&start[i]<start[i-1]+f->uploads[i-1].count)ordered=0;
+ }
   uint32_t done[4]={0,0,0,0};
   for(unsigned s=0;s<before;s++){
    if(done[s>>5]&(1u<<(s&31)))continue;
    struct NativeObjectUpload first=f->uploads[s];unsigned i=s;
    for(;;){done[i>>5]|=1u<<(i&31);unsigned j=perm[i];if(j==s){f->uploads[i]=first;break;}f->uploads[i]=f->uploads[j];i=j;}
   }
- }else{
-  for(unsigned i=0;i<before;i++)perm[i]=(uint8_t)i;
-  for(unsigned i=1;i<before;i++){
-   struct NativeObjectUpload u=f->uploads[i];uint8_t pi=perm[i];unsigned j=i;
-   while(j&&f->uploads[j-1].count<u.count){f->uploads[j]=f->uploads[j-1];perm[j]=perm[j-1];j--;}
-   f->uploads[j]=u;perm[j]=pi;
-  }
- }
+ for(unsigned i=0;i<before;i++){old_tile[i]=f->uploads[i].tile;old_count[i]=f->uploads[i].count;}
+ for(unsigned i=0;i<count;i++){f->uploads[i]=f->uploads[pos[i]];f->uploads[i].tile=new_tile[pos[i]];}
  for(unsigned i=0;i<before;i++)pos[perm[i]]=(uint8_t)i;
- for(unsigned i=0;i<before;i++){
-  struct NativeObjectUpload value=f->uploads[i];old_tile[i]=value.tile;old_count[i]=value.count;
-  unsigned j;int offset=-1;uint8_t is_clean=perm[i]<clean;unsigned print=texture_print(value.pixels,value.count);
-  for(j=0;j<count;j++){
-   if(is_clean&&kept_clean[j])continue;
-   /* perf: same test as contained_tiles, with a first-word reject before
-    * the whole-texture compare. */
-   const struct NativeObjectUpload*u=&f->uploads[j];
-   if(value.count>u->count)continue;
-   uintptr_t st=(uintptr_t)u->pixels,at=(uintptr_t)value.pixels;
-   if(at>=st&&at-st<=(u->count-value.count)*32u&&!((at-st)&31u)){offset=(int)((at-st)/32u);break;}
-   if(value.count!=u->count)continue;
-   if(kept_print[j]!=print)continue;
-   if(u->pixels!=value.pixels&&!(((st|at)&3u))&&*(const uint32_t*)st!=*(const uint32_t*)at)continue;
-   if(equal_pixels(u->pixels,value.pixels,value.count*32)){offset=0;break;}
-  }
-  if(j==count){value.tile=tiles;tiles+=value.count;kept_clean[count]=is_clean;kept_print[count]=(uint16_t)print;f->uploads[count++]=value;offset=0;}
-  new_tile[i]=f->uploads[j].tile+(unsigned)offset;
- }
  for(unsigned i=0;i<f->count;i++){
   unsigned tile=f->objects[i].attr2&1023;
   if(ordered){
@@ -278,7 +399,10 @@ static __attribute__((noinline)) int compact_tiles(struct NativeObjectFrame*f){
  }
  return tiles<old_total;
 }
-static int tile_data(struct NativeObjectFrame*f,const uint8_t*p,unsigned n){
+static int tile_pressure(struct NativeObjectFrame*,const uint8_t*,unsigned);
+/* Keep the common tile lookup on the fast bus. Compaction is
+ * only needed under pressure and stays in cartridge ROM. */
+static __attribute__((section(".iwram.render_hot"),noinline,long_call,optimize("Os"))) int tile_data(struct NativeObjectFrame*f,const uint8_t*p,unsigned n){
  if(!p||!n){fail(f,NOBJ_METADATA);return -1;}
  uintptr_t key=(uintptr_t)p;unsigned slot=((key>>5)^(key>>13)^n)&255;
  while(f->scratch.uploads[slot]){
@@ -287,15 +411,18 @@ static int tile_data(struct NativeObjectFrame*f,const uint8_t*p,unsigned n){
   slot=(slot+1)&255;
  }
  if(f->tile_count>f->tile_budget||n>(unsigned)(f->tile_budget-f->tile_count)||f->upload_count==NATIVE_OBJ_LIMIT){
-  for(unsigned i=0;i<f->upload_count;i++){
-   int at=contained_tiles(&f->uploads[i],p,n);if(at>=0)return f->uploads[i].tile+(unsigned)at;
-  }
-  if(compact_tiles(f))return tile_data(f,p,n);
-  fail(f,NOBJ_TILES);return -1;
+  return tile_pressure(f,p,n);
  }
  unsigned tile=f->tile_count;f->tile_count+=n;
  f->scratch.uploads[slot]=f->upload_count+1;
  f->uploads[f->upload_count++]=(struct NativeObjectUpload){p,tile,n};return (int)tile;
+}
+static __attribute__((noinline)) int tile_pressure(struct NativeObjectFrame*f,const uint8_t*p,unsigned n){
+  for(unsigned i=0;i<f->upload_count;i++){
+   int at=contained_tiles(&f->uploads[i],p,n);if(at>=0)return f->uploads[i].tile+(unsigned)at;
+  }
+  if(compact_tiles(f,n))return tile_data(f,p,n);
+  fail(f,NOBJ_TILES);return -1;
 }
 /* FIX textures are fresh mutable staging. Reindex equal RGB colors into
  * existing actor palette holes without changing any displayed pixel. */
@@ -365,8 +492,21 @@ int native_object_raw(struct NativeObjectFrame*f,uint8_t*p,int x,int y,unsigned 
 int native_object_raw_fixed(struct NativeObjectFrame*f,uint8_t*p,int x,int y,unsigned w,unsigned h,const uint16_t*colors,unsigned bank){return raw(f,p,x,y,w,h,colors,0,0,(int)bank);}
 int native_object_raw_mapped(struct NativeObjectFrame*f,uint8_t*p,int x,int y,unsigned w,unsigned h,unsigned bank){if(bank>=16)return fail(f,NOBJ_PALETTES);return raw(f,p,x,y,w,h,0,0,0,-2-(int)bank);}
 static int floor256(int n){return n>=0?n/256:-((-n+255)/256);}
+#ifdef ROM_GRAPHICS
+#include "../generated/bridge-span.h"
+struct BridgeWindow {uint16_t pd; uint8_t range[8];};
+_Static_assert(sizeof(struct BridgeWindow)==10,"bridge geometry ABI");
+extern const struct BridgeWindow rom_bridge_windows[257];
+extern const uint32_t rom_bridge_rows[][64];
+static inline unsigned affine_step(unsigned z){return rom_bridge_windows[z].pd;}
+static inline const uint8_t *bridge_range(unsigned h,unsigned z){
+ return rom_bridge_windows[z].range+(h==64?6:h==32?4:h==16?2:0);
+}
+#else
+static inline unsigned affine_step(unsigned z){return (65536u+z/2)/z;}
+#endif
 static int matrix(struct NativeObjectFrame*f,unsigned x,unsigned y,unsigned flip){
- int pa=(int)((65536u+x/2)/x),pd=(int)((65536u+y/2)/y);
+ int pa=(int)(affine_step(x)),pd=(int)(affine_step(y));
  if(flip&1)pa=-pa;if(flip&2)pd=-pd;
  if(pa< -32768||pa>32767||pd< -32768||pd>32767){fail(f,NOBJ_ZOOM);return -1;}
  for(unsigned i=0;i<f->affine_count;i++)if(f->affine[i][0]==pa&&f->affine[i][1]==pd)return (int)i;
@@ -391,19 +531,30 @@ static void crop_vertical(struct NativeScaledChunk*c,int*y,unsigned flip){
  * padding. Reject that empty intersection on the capacity retry, before
  * spending OBJ VRAM/OAM. Test source palette indices (not RGB), preserve
  * both flips, and leave affine sampling on its existing path. */
+/* Work in source coordinates. One word holds eight packed pixels.
+ * Only the first and last word need masking at the screen edges. */
+static inline __attribute__((always_inline)) int row_visible(const uint8_t*p,unsigned width,unsigned sy,unsigned left,unsigned right){
+ if(left>=right||right>width)return 0;
+ unsigned first=left>>3,last=(right-1)>>3;
+ const uint8_t*row=p+(sy>>3)*width*4+(sy&7)*4;
+ for(unsigned col=first;col<=last;col++){
+  const uint8_t*q=row+col*32;
+  uint32_t v=((uintptr_t)q&3)?(uint32_t)q[0]|((uint32_t)q[1]<<8)|((uint32_t)q[2]<<16)|((uint32_t)q[3]<<24):*(const uint32_t*)q;
+  if(!v)continue;
+  if(col==first)v&=0xffffffffu<<((left&7)*4);
+  if(col==last)v&=0xffffffffu>>(((-right)&7)*4);
+  if(v)return 1;
+ }
+ return 0;
+}
 static __attribute__((noinline)) int visible_pixels(const struct NativeScaledChunk*c,int x,int y,unsigned flip){
  if(x>=0&&y>=0&&x+(int)c->width<=240&&y+(int)c->height<=160)return 1;
  const uint8_t*p=native_scaled_pixels(c);if(!p)return 1;
  int left=x<0?-x:0,top=y<0?-y:0;
  int right=x+(int)c->width>240?240-x:c->width,bottom=y+(int)c->height>160?160-y:c->height;
- for(int yy=top;yy<bottom;yy++){
-  unsigned sy=(flip&2)?c->height-1-yy:yy;
-  for(int xx=left;xx<right;xx++){
-   unsigned sx=(flip&1)?c->width-1-xx:xx;
-   unsigned at=((sy>>3)*(c->width>>3)+(sx>>3))*32+(sy&7)*4+((sx&7)>>1);
-   if((p[at]>>((sx&1)*4))&15)return 1;
-  }
- }
+ if(flip&1){int old=left;left=c->width-right;right=c->width-old;}
+ if(flip&2){int old=top;top=c->height-bottom;bottom=c->height-old;}
+ for(int sy=top;sy<bottom;sy++)if(row_visible(p,c->width,sy,left,right))return 1;
  return 0;
 }
 /* Tile-exhaustion-only fallback. Horizontal halves are not contiguous in
@@ -419,31 +570,51 @@ static __attribute__((noinline)) unsigned horizontal_span(const struct NativeSca
 /* Pressure-only exact sampling for unit-X bridge textures. Affine canvas
  * bounds can touch the viewport even when every sampled texel is transparent.
  * Such chunks need neither OAM nor a full texture upload. */
-static __attribute__((noinline)) int bridge_visible_pixels(const struct NativeScaledChunk*c,int x,int y,unsigned zy){
- const uint8_t*p=native_scaled_pixels(c);unsigned pd=(65536u+zy/2)/zy;
+static __attribute__((noinline)) int bridge_visible_pixels(const struct NativeScaledChunk*c,int x,int y,unsigned zy,unsigned chunk){
+ unsigned pd=affine_step(zy);
  int left=x<0?-x:0,right=x+c->width>240?240-x:c->width;
  int top=y<0?-y:0,bottom=y+c->height>160?160-y:c->height;
+#ifdef ROM_GRAPHICS
+ if(chunk>=BRIDGE_FIRST_CHUNK && chunk<BRIDGE_END_CHUNK){
+ const uint8_t*range=bridge_range(c->height,zy);
+ if(top<range[0])top=range[0];
+ if(bottom>range[1])bottom=range[1];
+ const uint32_t*mask=rom_bridge_rows[chunk-BRIDGE_FIRST_CHUNK];
+ uint32_t bits=(~0u<<left)&(~0u>>(32-right));
+ int pos=(top-(int)c->height/2)*(int)pd+(int)c->height*128;
+ for(int dy=top;dy<bottom;dy++,pos+=pd)
+  if(mask[(unsigned)pos>>8]&bits)return 1;
+ return 0;
+ }
+#endif
+ (void)chunk;
+ const uint8_t*p=native_scaled_pixels(c);
  for(int dy=top;dy<bottom;dy++){
   int sy=floor256(((dy-(int)c->height/2)*(int)pd)+(int)c->height*128);
   if(sy<0||sy>=c->height)continue;
-  for(int sx=left;sx<right;sx++){
-   unsigned at=((sy>>3)*(c->width>>3)+(sx>>3))*32+(sy&7)*4+((sx&7)>>1);
-   if((p[at]>>((sx&1)*4))&15)return 1;
-  }
- }return 0;
+  if(row_visible(p,c->width,sy,left,right))return 1;
+ }
+ return 0;
 }
 /* Under pressure, rasterize a shrinking unit-X bridge exactly as the GBA
  * affine sampler would. Reuse unused FIX staging, then emit a smaller normal
  * OBJ. No extra permanent pixel buffer and no approximation of source rows. */
 static __attribute__((noinline)) const uint8_t*bridge_rasterize(struct NativeObjectFrame*f,struct NativeScaledChunk*c,const uint8_t*src,int*y,unsigned zy){
  if(!bridge_scratch)return 0;
- int pd=(int)((65536u+zy/2)/zy),first=-1,last=-1;
- for(int dy=0;dy<c->height;dy++){
-  if(*y+dy<0||*y+dy>=160)continue;
-  int sy=floor256((dy-(int)c->height/2)*pd+(int)c->height*128);
-  if(sy>=0&&sy<c->height){if(first<0)first=dy;last=dy;}
- }
- if(first<0)return 0;
+ /* The source interval is monotone. Clip its ends once rather
+  * than testing every row again during a dense-layout retry. */
+ int pd=(int)(affine_step(zy)),first=*y<0?-*y:0,last=c->height-1;
+ if(last>=160-*y)last=159-*y;
+ int bias=(int)c->height*128-((int)c->height/2)*pd;
+#ifdef ROM_GRAPHICS
+ const uint8_t*range=bridge_range(c->height,zy);
+ if(first<range[0])first=range[0];
+ if(last>=range[1])last=range[1]-1;
+#else
+ while(first<=last&&first*pd+bias<0)first++;
+ while(last>=first&&last*pd+bias>=(int)c->height*256)last--;
+#endif
+ if(first>last)return 0;
  unsigned h=8;while(h<(unsigned)(last-first+1))h*=2;
  if(h>=c->height)return 0;
  static const uint8_t sizes[3][4][2]={{{8,8},{16,16},{32,32},{64,64}},{{16,8},{32,8},{32,16},{64,32}},{{8,16},{8,32},{16,32},{32,64}}};
@@ -451,25 +622,180 @@ static __attribute__((noinline)) const uint8_t*bridge_rasterize(struct NativeObj
  if(shape==3)return 0;
  unsigned bytes=c->width*h/2;if(bytes>bridge_capacity-bridge_used)return 0;
  uint8_t*dst=bridge_scratch+bridge_used;bridge_used+=bytes;
- for(unsigned i=0;i<bytes/4;i++)((uint32_t*)dst)[i]=0;
- for(int dy=first;dy<=last;dy++){
-  unsigned sy=(unsigned)floor256((dy-(int)c->height/2)*pd+(int)c->height*128),ty=(unsigned)(dy-first);
-  for(unsigned bx=0;bx<c->width/8;bx++){
-   unsigned from=((sy/8)*(c->width/8)+bx)*32+(sy&7)*4;
-   unsigned to=((ty/8)*(c->width/8)+bx)*32+(ty&7)*4;
-   *(uint32_t*)(dst+to)=*(const uint32_t*)(src+from);
+ /* Write each 4bpp row once, including the transparent tail. */
+ unsigned stride=c->width*4u;
+ int pos=first*pd+bias;
+ for(unsigned ty=0;ty<h;ty++,pos+=pd){
+  uint32_t*out=(uint32_t*)(dst+(ty>>3)*stride+(ty&7)*4);
+  if(ty>(unsigned)(last-first)){
+   for(unsigned bx=0;bx<c->width;bx+=8)out[bx]=0;
+  }else{
+   unsigned sy=(unsigned)pos>>8;
+   const uint32_t*in=(const uint32_t*)(src+(sy>>3)*stride+(sy&7)*4);
+   for(unsigned bx=0;bx<c->width;bx+=8)out[bx]=in[bx];
   }
  }
  *y+=first;c->height=h;c->shape=shape;c->size=size;f->mutable_generation=0;
  return dst;
 }
+#ifdef ROM_GRAPHICS
+/* The horizontal bridge tables have unit X, no flip and no slicing.
+ * Keep the general allocator and palette rules. All chunks share one
+ * vertical matrix. Only a clipped or shrinking texture may need a copy. */
+static __attribute__((noinline)) int bridge_map(struct NativeObjectFrame*f,
+ const struct NativeScaledMap*m,const struct NativeObjectPlacement*p,int sx,int sy,unsigned zy){
+ int pal=-1,mat=-1;unsigned colors=0;
+ const unsigned pd=affine_step(zy);
+ for(unsigned i=m->first_chunk,end=i+m->count;i<end;i++){
+  const struct NativeScaledChunk*c=rom_chunks+i;
+  int x=sx+c->x,half=c->height/2;
+  int y=sy+(((c->y+half)*(int)zy)>>8)-half;
+  if(x>=240||x+c->width<=0||y>=160||y+c->height<=0)continue;
+  if(!bridge_visible_pixels(c,x,y,zy,i))continue;
+  if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+  unsigned needed=rom_placement[i].colors;
+  if(pal<0||(needed&~colors)){
+   int prev=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;
+   colors=prev==pal?colors|needed:needed;
+  }
+  const uint8_t*texture=native_scaled_sprite_pixels+c->byte_offset;
+  const uint8_t*range=bridge_range(c->height,zy);
+  int first=y<0&&-y>range[0]?-y:range[0];
+  int stop=160-y<range[1]?160-y:range[1];
+  int affine=1;struct NativeScaledChunk raster;
+  if(stop-first<=half&&bridge_scratch){
+   raster=*c;
+   const uint8_t*baked=bridge_rasterize(f,&raster,texture,&y,zy);
+   if(baked){texture=baked;c=&raster;affine=0;}
+  }
+  unsigned tiles=c->width*c->height/64;
+  if(y+c->height>160){
+   int last=159-y;
+   if(affine)last=(((last-half)*(int)pd)>>8)+half;
+   if(last>=0&&last<c->height)tiles=((unsigned)last/8+1)*(c->width/8);
+  }
+  int tile=tile_data(f,texture,tiles);if(tile<0)return 0;
+  if(affine&&mat<0){mat=matrix(f,256,zy,0);if(mat<0)return 0;}
+  struct NativeObjectEntry*o=&f->objects[f->count++];o->order=p->order;
+  o->attr0=((unsigned)y&255)|((unsigned)c->shape<<14)|(affine?256:0);
+  o->attr1=((unsigned)x&511)|(affine?((unsigned)mat<<9):0)|((unsigned)c->size<<14);
+  o->attr2=(unsigned)tile|((unsigned)p->priority<<10)|((unsigned)pal<<12);
+ }
+ return 1;
+}
+
+/* Dense non-affine maps only need crop and opacity work at the edges.
+ * Keep the original upload order, including horizontal row cuts. */
+static __attribute__((noinline)) int dense_map(struct NativeObjectFrame*f,
+ const struct NativeScaledMap*m,const struct NativeObjectPlacement*p,int sx,int sy){
+ int pal=-1;unsigned colors=0;
+ for(unsigned i=m->first_chunk,end=i+m->count;i<end;i++){
+  const struct NativeScaledChunk*c=&rom_chunks[i];
+  const struct RomPlacement*r=&rom_placement[i];
+  int x=sx+((p->flip&1)?r->flip_x:c->x),y=sy+((p->flip&2)?r->flip_y:c->y);
+  if(x>=240||y>=160||x+c->width<=0||y+c->height<=0)continue;
+  struct NativeScaledChunk cropped;
+  unsigned rows=1,left=0,width=c->width;
+  if(x<0||y<0||x+c->width>240||y+c->height>160){
+   if(y<0||y+c->height>160){cropped=*c;crop_vertical(&cropped,&y,p->flip);c=&cropped;}
+   if(!visible_pixels(c,x,y,p->flip))continue;
+   if(x<0||x+c->width>240){
+    if(f->dense_layout&2)rows=horizontal_span(c,x,&left,&width);
+    else if(f->dense_layout==5&&width>=32){
+     unsigned cut=0,span=width;horizontal_span(c,x,&cut,&span);
+     if(span!=width)f->dense_layout|=8;
+    }
+   }
+  }
+  for(unsigned row=0;row<rows;row++){
+   int ox=x,oy=y;const struct NativeScaledChunk*d=c;
+   struct NativeScaledChunk part;
+   if(width!=c->width){
+    unsigned u=(p->flip&1)?c->width-left-width:left;
+    unsigned v=(p->flip&2)?c->height-8-row*8:row*8;
+    part=*c;part.byte_offset+=v*c->width/2+u*4;
+    part.width=width;part.height=8;part.shape=width!=8;part.size=width==32;
+    ox+=left;oy+=row*8;d=&part;
+    if(!visible_pixels(d,ox,oy,p->flip))continue;
+   }
+   if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+   unsigned needed=r->colors;
+   if(pal<0||(needed&~colors)){
+    int prev=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;
+    colors=prev==pal?colors|needed:needed;
+   }
+   unsigned tiles=d->width*d->height/64;
+   if(!p->flip&&oy+d->height>160)tiles=((159-oy)/8+1)*(d->width/8);
+   int tile=tile_data(f,native_scaled_sprite_pixels+d->byte_offset,tiles);if(tile<0)return 0;
+   struct NativeObjectEntry*o=&f->objects[f->count++];o->order=p->order;
+   o->attr0=((unsigned)oy&255)|(d->shape<<14);
+   o->attr1=((unsigned)ox&511)|(p->flip<<12)|(d->size<<14);
+   o->attr2=(unsigned)tile|(p->priority<<10)|((unsigned)pal<<12);
+  }
+ }
+ return 1;
+}
+#endif
+#ifdef ROM_GRAPHICS
+/* Map 9100 has two immutable, unflipped ROM layouts. Once the whole
+ * width fits, only screen Y affects the visible chunks and their crop.
+ * Cache height and shape, never the live palette, tile slot or priority.
+ * Slots are keyed by Y. Zero is invalid, since the fast path starts at 52. */
+static uint8_t hull_plan[24];
+static __attribute__((noinline)) int hull_map(struct NativeObjectFrame*f,
+ const struct NativeScaledMap*m,const struct NativeObjectPlacement*p,int sx,int sy){
+ uint8_t*plan=hull_plan+(m->count==5?18:0);
+ if(plan[0]!=sy){
+  for(unsigned n=0;n<m->count;n++){
+   const struct NativeScaledChunk*src=rom_chunks+m->first_chunk+n;
+   int y=sy+src->y;
+   if(sx+src->x<0||sx+src->x+src->width>240||y<0){
+    plan[0]=0;return dense_map(f,m,p,sx,sy);
+   }
+   struct NativeScaledChunk c=*src;
+   plan[n+1]=0;
+   if(y>=160)continue;
+   if(y+c.height>160){
+    crop_vertical(&c,&y,0);
+    if(!visible_pixels(&c,sx+c.x,y,0))continue;
+   }
+   plan[n+1]=(c.height<<1)|(c.shape<<2)|c.size;
+  }
+  plan[0]=sy;
+ }
+ int pal=-1;unsigned colors=0;
+ for(unsigned n=0;n<m->count;n++){
+  unsigned bits=plan[n+1];if(!bits)continue;
+  unsigned i=m->first_chunk+n;
+  const struct NativeScaledChunk*c=rom_chunks+i;
+  int x=sx+c->x,y=sy+c->y;
+  if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+  unsigned needed=rom_placement[i].colors;
+  if(pal<0||(needed&~colors)){
+   int prev=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;
+   colors=prev==pal?colors|needed:needed;
+  }
+  unsigned rows=bits>>4;
+  if(rows>(unsigned)(159-y)/8+1)rows=(159-y)/8+1;
+  int tile=tile_data(f,native_scaled_sprite_pixels+c->byte_offset,rows*(c->width/8));if(tile<0)return 0;
+  struct NativeObjectEntry*o=&f->objects[f->count++];o->order=p->order;
+  o->attr0=(unsigned)y|((bits&12)<<12);
+  o->attr1=(unsigned)x|((bits&3)<<14);
+  o->attr2=(unsigned)tile|(p->priority<<10)|((unsigned)pal<<12);
+ }
+ return 1;
+}
+#endif
 int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct NativeObjectPlacement*p){
  if(!f||!p)return 0;if(f->fault||f->ready)return fail(f,NOBJ_STATE);
  const struct NativeScaledMap*m=f->dense_layout&&p->zoom_x==255&&p->zoom_y==255?
-  native_scaled_dense_map(id):native_scaled_zoom_map(id,p->zoom_x,p->zoom_y);if(f->dense_layout&&p->zoom_x==255&&p->zoom_y>=2&&p->zoom_y<255){
+  ((f->dense_layout&4)&&id==9100?native_scaled_map(id):native_scaled_dense_map(id)):native_scaled_zoom_map(id,p->zoom_x,p->zoom_y);if(f->dense_layout&&p->zoom_x==255&&p->zoom_y>=2&&p->zoom_y<255){
   const struct NativeScaledMap*bridge=native_scaled_bridge_map(id);if(bridge)m=bridge;
  }if(!m)return fail(f,NOBJ_METADATA);
  if(p->flip>3||p->priority>3||p->x<-32768||p->x>32767||p->y<-32768||p->y>32767)return fail(f,NOBJ_METADATA);
+ /* Layout 5 and 3 share the same prefix until map 9100 or a
+  * horizontal cut. Bit 3 disallows taking a later checkpoint. */
+ if(f->dense_layout==5&&id==9100)f->dense_layout|=8;
  /* The two smallest ratios are already baked along the selected axes. */
  unsigned zx=p->zoom_x<2?256:(unsigned)p->zoom_x+1,zy=p->zoom_y<2?256:(unsigned)p->zoom_y+1;
  int affine=zx!=256||zy!=256;
@@ -478,23 +804,46 @@ int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct Native
   * source pixel zero lies one pixel beyond the normal affine rectangle. */
  int doubled=affine&&(((p->flip&1)&&zx==256)||((p->flip&2)&&zy==256));
  int sx=native_screen_x(p->x),sy=native_screen_y(p->y),pal=-1,mat=-1;unsigned palette_mask=0;
+#ifdef ROM_GRAPHICS
+ if(id==9100&&p->zoom_x==255&&p->zoom_y==255&&!p->flip&&f->dense_layout&&
+    sx>=0&&sx<=114&&sy>=52&&sy<256&&(m->count==5||m->count==17))
+  return hull_map(f,m,p,sx,sy);
+ if(!affine&&f->dense_layout)return dense_map(f,m,p,sx,sy);
+ if(affine&&!p->flip&&f->dense_layout&&p->zoom_x==255&&(id==9153||id==9154))
+  return bridge_map(f,m,p,sx,sy,zy);
+#endif
  /* Ordinary pre-scaled ROM chunks need neither affine slicing nor the
   * capacity-recovery crop path. Avoid copying chunk metadata twice and
   * entering the nested slice/row loops for every visible object. */
  if(!affine&&!f->dense_layout){
   for(unsigned i=0;i<m->count;i++){
+#ifdef ROM_GRAPHICS
+   const struct RomPlacement*r=&rom_placement[m->first_chunk+i];
+   const struct NativeScaledChunk*c=&rom_chunks[m->first_chunk+i];
+   int x=sx+((p->flip&1)?r->flip_x:c->x);
+   int y=sy+((p->flip&2)?r->flip_y:c->y);
+#else
    const struct NativeScaledChunk*c=native_scaled_chunk(m->first_chunk+i);
    if(!c)return fail(f,NOBJ_METADATA);
    int x=sx+((p->flip&1)?-c->x-c->width:c->x);
    int y=sy+((p->flip&2)?-c->y-c->height:c->y);
+#endif
    if(x>=240||y>=160||x+(int)c->width<=0||y+(int)c->height<=0)continue;
    if(f->count==NATIVE_OBJ_LIMIT)return fail(f,NOBJ_CAPACITY);
+#ifdef ROM_GRAPHICS
+   unsigned needed=r->colors;
+   const uint8_t*pixels=native_scaled_sprite_pixels+c->byte_offset;
+   unsigned attr0=r->attr0_hi<<8,attr1=r->attr1_hi<<8;
+#else
    const uint16_t*mask=native_chunk_masks[m->first_chunk+i];unsigned needed=mask[0]|mask[1];
+   const uint8_t*pixels=native_scaled_pixels(c);
+   unsigned attr0=(unsigned)c->shape<<14,attr1=(unsigned)c->size<<14;
+#endif
    if(pal<0||(needed&~palette_mask)){int previous=pal;pal=palette(f,p->palette,needed);if(pal<0)return 0;palette_mask=previous==pal?palette_mask|needed:needed;}
-   int tile=tile_data(f,native_scaled_pixels(c),(unsigned)c->width*c->height/64);if(tile<0)return 0;
+   int tile=tile_data(f,pixels,(unsigned)c->width*c->height/64);if(tile<0)return 0;
    struct NativeObjectEntry*o=&f->objects[f->count++];o->order=p->order;
-   o->attr0=((unsigned)y&255)|((unsigned)c->shape<<14);
-   o->attr1=((unsigned)x&511)|((unsigned)p->flip<<12)|((unsigned)c->size<<14);
+   o->attr0=((unsigned)y&255)|attr0;
+   o->attr1=((unsigned)x&511)|((unsigned)p->flip<<12)|attr1;
    o->attr2=(unsigned)tile|((unsigned)p->priority<<10)|((unsigned)pal<<12);
   }
   return 1;
@@ -516,11 +865,17 @@ int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct Native
    x=sx+floor256(px*(int)zx)-bw/2;y=sy+floor256(py*(int)zy)-bh/2;
   }else{x=sx+((p->flip&1)?-c->x-c->width:c->x);y=sy+((p->flip&2)?-c->y-c->height:c->y);}
   if(x>=NATIVE_DISPLAY_WIDTH||y>=NATIVE_DISPLAY_HEIGHT||x+bw<=0||y+bh<=0)continue;
-  if(f->dense_layout&&affine&&!p->flip&&zx==256&&(id==9153||id==9154)&&!bridge_visible_pixels(c,x,y,zy))continue;
+  if(f->dense_layout&&affine&&!p->flip&&zx==256&&(id==9153||id==9154)&&!bridge_visible_pixels(c,x,y,zy,m->first_chunk+i))continue;
   if(f->dense_layout&&!affine)crop_vertical(c,&y,p->flip);
   if(f->dense_layout&&!affine&&!visible_pixels(c,x,y,p->flip))continue;
   unsigned left=0,width=c->width,rows=1;
   if((f->dense_layout&2)&&!affine)rows=horizontal_span(c,x,&left,&width);
+  if(f->dense_layout==5&&!affine&&c->width>=32&&
+     (x+(int)c->width/2<=0||x+(int)c->width/2>=240)){
+   unsigned cut=0,span=c->width;
+   horizontal_span(c,x,&cut,&span);
+   if(span!=c->width)f->dense_layout|=8;
+  }
   struct NativeScaledChunk whole=*c;int first_x=x,first_y=y;
   for(unsigned row=0;row<rows;row++){
   *c=whole;x=first_x;y=first_y;
@@ -547,7 +902,7 @@ int native_object_map(struct NativeObjectFrame*f,unsigned id,const struct Native
    * upload/allocation prefix shrinks; no visible texel changes. */
   if(f->dense_layout&&!p->flip&&!doubled&&y+c->height>160){
    int last=159-y;
-   if(draw_affine)last=floor256((last-(int)c->height/2)*(int)((65536u+zy/2)/zy)+(int)c->height*128);
+   if(draw_affine)last=floor256((last-(int)c->height/2)*(int)(affine_step(zy))+(int)c->height*128);
    if(last>=0&&last<c->height){unsigned prefix=((unsigned)last/8+1)*(c->width/8);if(prefix<texture_tiles)texture_tiles=prefix;}
   }
   int tile=tile_data(f,texture,texture_tiles);if(tile<0)return 0;
@@ -595,7 +950,7 @@ int native_object_drawing(struct NativeObjectFrame*f,const struct Animation*a,Na
  if(!f||!resolve)return fail(f,NOBJ_METADATA);struct DrawContext c={f,resolve,ctx};
  if(!native_scaled_drawing_visit(a,part,&c))return fail(f,NOBJ_METADATA);return 1;
 }
-__attribute__((section(".iwram.render_hot"),noinline,long_call)) int native_object_finish(struct NativeObjectFrame*f){
+__attribute__((section(".iwram.render_hot"),noinline,long_call,optimize("O2"))) int native_object_finish(struct NativeObjectFrame*f){
  if(!f||f->fault||f->ready)return fail(f,NOBJ_STATE);
  /* Stable merge sort of byte indices, followed by in-place permutation.
   * OAM scratch is no longer needed for uploads/palettes. This bounds busy

@@ -1,3 +1,4 @@
+#include "rom_graphics.h"
 #include "background_video.h"
 #include "background_tile.h"
 #include "native_background_assets.h"
@@ -155,12 +156,12 @@ static BG_FAST int keys_for(const struct BackgroundPlan*q,const struct NativeTil
     unsigned dy=mod96((int)(ty*2+by)-q->top[col]);
     if(dy>=q->height[col]*3u||q->part[tx*2+bx]!=(part_x+bx)%3||dy%3!=(part_y+by)%3||v->source_cells[q->plane][col][dy/3]!=cell+((part_x+bx)/3)*r->height+(part_y+by)/3){matched=0;break;}
    }
-   if(matched){unsigned origin=native_bg_cell_origins[cell],x=(origin&65535)+part_x,y=(origin>>16)+part_y;if(x<r->width*3u-1&&y<r->height*3u-1){unsigned id=native_bg_region_map(region,f->native_profile,x,y);if(id==0xffffffffu)return 0;if(id)keys[0]=NATIVE_BG_ASSET_MARK|id;return 1;}}
+   if(matched){unsigned origin=bg_cell_origin(cell),x=(origin&65535)+part_x,y=(origin>>16)+part_y;if(x<r->width*3u-1&&y<r->height*3u-1){unsigned id=native_bg_region_map(region,f->native_profile,x,y);if(id==0xffffffffu)return 0;if(id)keys[0]=NATIVE_BG_ASSET_MARK|id;return 1;}}
   }
  }
  for(unsigned bx=0;bx<2;bx++){
   unsigned mx=tx*2+bx;int col=q->owner[mx];if(col<0)continue;
-  unsigned dy=mod96((int)(ty*2)-q->top[col]),last_row=99,flip=0,prefix=0,x=0;const uint32_t*fragments=0;
+  unsigned dy=mod96((int)(ty*2)-q->top[col]),last_row=99,flip=0,prefix=0,x=0;unsigned fragments=0;
   for(unsigned by=0;by<2;by++,dy=dy==95?0:dy+1){
    if(dy>=q->height[col]*3u)continue;
    unsigned row=dy/3;
@@ -169,12 +170,12 @@ static BG_FAST int keys_for(const struct BackgroundPlan*q,const struct NativeTil
     if(bank>1)return 0;
     f->auto_mask|=(a&8)?7:(a&4)?3:0;if(a&12)f->auto_planes|=1u<<q->plane;
     if(enabled){if(a&8)tile=(tile&~7u)|(frame&7);else if(a&4)tile=(tile&~3u)|(frame&3);}
-    unsigned index=native_bg_lookup[(bank<<16)|tile];if(index>=NATIVE_BG_TILE_COUNT)return 0;
-    fragments=native_bg_fragments[index];flip=a&3;prefix=(a>>8)<<2|flip;
+    unsigned index=bg_tile_index((bank<<16)|tile);if(index>=NATIVE_BG_TILE_COUNT)return 0;
+    fragments=index*9;flip=a&3;prefix=(a>>8)<<2|flip;
     x=q->part[mx];if(flip&1)x=2-x;last_row=row;
    }
    unsigned y=dy-row*3;if(flip&2)y=2-y;
-   unsigned block=fragments[y*3+x];if(block>=NATIVE_BG_BLOCK_COUNT)return 0;
+   unsigned block=bg_fragment(fragments,y*3+x);if(block>=NATIVE_BG_BLOCK_COUNT)return 0;
    if(native_bg_opacity_mask(block,0))keys[by*2+bx]=block<<10|prefix;
   }
  }
