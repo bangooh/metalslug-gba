@@ -1,6 +1,6 @@
-# Metal Slug GBA 0.9.4 — local ROM builder
+# Metal Slug GBA 0.9.4.1 — local ROM builder
 
-[**v0.9.4 release notes**](docs/releases/0.9.4.md) — Experimental two-player Wireless Adapter mode, GBA tutorial button highlights and M3/M6 rendering improvements. Hold **L + R** at the title on both systems, press **A** to host and **START** to join. Press **A** on the host when ready. Physical adapter testing is pending.
+[**v0.9.4.1 release notes**](docs/releases/0.9.4.1.md) — Automatic Wireless Adapter detection and drop-in co-op. Start a mission on one system and wait at the title on the other. After about five seconds of lost communication over cable or wireless, the host continues solo and the guest can rejoin. Use this build on both systems. Hardware testing is pending.
 
 OPTION → DIFFICULTY selects LEVEL 1–8 with Left/Right or A. The default and demo are LEVEL 4. The host sets the linked game level. Auto fire takes priority over the level in the HUD.
 
@@ -78,7 +78,7 @@ The builder checks the original input hashes before conversion. Required ZIP mem
 
 After installing dependencies, conversion and compilation run without network downloads. Allow several GB of disk space and several minutes. `.work/input` stages your local ROM members and the bundled decoders; it is not an external checkout.
 
-Output: `dist/metal-slug-gba-native-v0.9.4.gba`
+Output: `dist/metal-slug-gba-native-v0.9.4.1.gba`
 
 ## Verification
 

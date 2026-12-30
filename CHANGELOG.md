@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.4.1](docs/releases/0.9.4.1.md)
+
+- Detect Wireless Adapters automatically and allow guests to join a mission in progress.
+- Recover from short interruptions on cable or wireless. After about five seconds without progress, keep the host playing and return the guest to the title for re-entry.
+
 ## [0.9.4](docs/releases/0.9.4.md)
 
 - Add experimental two-player GBA Wireless Adapter support from the title screen.

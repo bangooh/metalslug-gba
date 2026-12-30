@@ -50,10 +50,10 @@ int native_link_select_game(struct NativeLink*l,unsigned character,unsigned diff
  /* The guest must acknowledge the new choice before the start barrier. */
  l->agreed=0;l->state=NLINK_HELLO;l->age=0;return 1;
 }
-int native_link_start(struct NativeLink*l){if(!l||l->state!=NLINK_READY||!l->agreed)return 0;l->state=NLINK_RUNNING;return 1;}
+int native_link_start(struct NativeLink*l){if(!l||l->state!=NLINK_READY||!l->agreed)return 0;l->age=0;l->state=NLINK_RUNNING;return 1;}
 void native_link_leave(struct NativeLink*l){if(l&&l->state<=NLINK_RUNNING)l->leave=1;}
 void native_link_vblank(struct NativeLink*l){
- if(!l||l->state>NLINK_RUNNING)return;if(++l->age>=NLINK_TIMEOUT)l->state=NLINK_LOST;
+ if(!l||l->state>NLINK_RUNNING)return;if(++l->age>=(l->state==NLINK_RUNNING?NLINK_PLAY_TIMEOUT:NLINK_TIMEOUT))l->state=NLINK_LOST;
 }
 unsigned native_link_packet(const struct NativeLink*l,uint16_t p[NLINK_WORDS]){
  if(!l||!p)return 0;unsigned n=l->state==NLINK_HELLO||l->state==NLINK_READY?HELLO_WORDS:FRAME_WORDS;

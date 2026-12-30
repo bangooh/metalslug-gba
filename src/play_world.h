@@ -96,6 +96,7 @@ int play_world_begin_boss_slug(struct NativePlayWorld*,enum BossSlugEntry);
 int play_world_weapon_pickup(struct NativePlayWorld*,unsigned slot,unsigned weapon,unsigned quantity);
 /* Original $033742 mode, with placement resolved by the scene controller.
  * Does not invent lives/credits/continue policy. Reuses a retired player slot. */
+int play_world_retire_partner(struct NativePlayWorld*,unsigned);
 int play_world_spawn_player(struct NativePlayWorld*,unsigned slot,const struct PlayerTransform*,unsigned mode);
 /* $032AC8 placement and source-selected entry mode from $04CAC4. */
 int play_world_spawn_player_from_scene(struct NativePlayWorld*,unsigned slot);

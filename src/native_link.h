@@ -1,7 +1,7 @@
 #ifndef NATIVE_LINK_H
 #define NATIVE_LINK_H
 #include "session.h"
-enum {NLINK_WORDS=64,NLINK_PROTOCOL=2,NLINK_TIMEOUT=900};
+enum {NLINK_WORDS=64,NLINK_PROTOCOL=2,NLINK_TIMEOUT=900,NLINK_PLAY_TIMEOUT=300};
 enum NativeLinkState {NLINK_HELLO,NLINK_READY,NLINK_RUNNING,NLINK_LEFT,NLINK_LOST,NLINK_MISMATCH,NLINK_DESYNC,NLINK_FAULT};
 struct NativeLinkDiagnostic {uint32_t expected,actual;uint16_t sio_initial,sio_last,words,code;uint8_t local_slot,peer_slot;};
 extern volatile struct NativeLinkDiagnostic native_link_diagnostic;
@@ -48,6 +48,7 @@ uint32_t native_link_world_checksum(const struct NativePlayWorld*);
 int native_link_gba_init(struct NativeLink*,const struct NativeLinkConfig*);
 int native_link_radio_init(struct NativeLink*,const struct NativeLinkConfig*,unsigned);
 int native_link_radio_active(void);
+int native_link_gba_release_idle(void);
 int native_link_gba_poll(void);
 int native_link_gba_leave_complete(void);
 void native_link_gba_irq(void);

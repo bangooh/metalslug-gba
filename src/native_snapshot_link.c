@@ -26,6 +26,7 @@ static int guest(struct Transfer*t,struct NativeSnapshot*s,volatile uint32_t*clo
  uint16_t packet[NLINK_WORDS];uint16_t next=0;uint32_t expected_hash=0,progress=*clock;
  ack(packet,t->link,65535,s);
  for(;;){
+  if(native_link_radio_active()&&!native_link_gba_poll())return 0;
   if(t->pending){
    const uint16_t*p=t->received;unsigned n=t->count;int ok=1;
    if(n>=12&&p[5]==next&&get32(p+6)==s->words){
@@ -45,12 +46,13 @@ static int host(struct Transfer*t,struct NativeSnapshot*s,volatile uint32_t*cloc
  struct NativeSnapshotEncoder encoder;native_snapshot_encoder(&encoder,s);
  uint32_t hash=native_snapshot_hash(s);uint16_t packet[NLINK_WORDS],sequence=0;
  do{
-  unsigned n=native_snapshot_encode(&encoder,packet+10,NLINK_WORDS-11);if(!n)return 0;
+  unsigned n=native_snapshot_encode(&encoder,packet+10,(native_link_radio_active()?40:NLINK_WORDS)-11);if(!n)return 0;
   packet[2]=NLINK_BULK_DATA;put32(packet+3,t->link->config.epoch);packet[5]=sequence;put32(packet+6,s->words);put32(packet+8,hash);send(packet,n+11);
   native_snapshot_stats.encoded_bytes+=n*2;native_snapshot_stats.packets++;
   uint32_t progress=*clock,retry=progress;
   for(;;){
-   if(t->pending){
+   if(native_link_radio_active()&&!native_link_gba_poll())return 0;
+  if(t->pending){
     const uint16_t*p=t->received;int accepted=t->count==11&&p[5]==sequence&&get32(p+6)==encoder.state.position;
     uint32_t received_hash=get32(p+8);__asm__ volatile("":::"memory");t->pending=0;
     if(accepted){if(encoder.state.position==s->words&&received_hash!=hash)return 0;if(t->progress)t->progress(encoder.state.position*100u/s->words);break;}

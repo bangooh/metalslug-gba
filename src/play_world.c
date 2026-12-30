@@ -102,6 +102,17 @@ static int retire_player(void*user){
  p->body_contact=0;p->actor.defense=0;p->actor.attack=0;p->actor.animation.drawing=65535;p->actor.display_flags=0;
  return !w->entities.fault;
 }
+int play_world_retire_partner(struct NativePlayWorld*w,unsigned slot){
+ struct NativeEntity*e=entity_get(&w->entities,w->hits.players[slot]);
+ if(!e)return 1;
+ if(e->kind!=ENTITY_PLAYER)return 0;
+ struct PlayerBodyState*p=&e->payload.player;
+ if(p->life_retired)return 1;
+ if(w->slug.actor.damage_owner==slot+1)w->slug.rider_heartbeat=0;
+ p->actor.lifecycle_flags&=(uint8_t)~128u;p->life_retired=1;
+ struct ActionBridge bridge={w,e,slot};
+ return retire_player(&bridge);
+}
 static struct PlayerActionContext context(struct ActionBridge*b,struct PlayerBodyState*p,struct PlayerActionLayer*l){
  return (struct PlayerActionContext){.body=p,.layer=l,.rng=&b->world->rng,.world=b,
   .emit=action_emit,.sound=action_sound,.attack=action_attack,.scene=b->world->terrain.scene};

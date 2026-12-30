@@ -37,6 +37,7 @@ static unsigned opening_intro,cinematic;
 static unsigned tutorial_start;
 static uint32_t cinematic_started;
 static uint32_t phase_started;
+static uint32_t last_probe;
 static void arm_link(void);
 static void vblank(void*unused){(void)unused;R16(0x04000202)=1;vblank_count++;if(playing&&!frozen)native_video_irq_vblank(&video);}
 static struct NativeSessionConfig config(unsigned players,unsigned character){
@@ -53,7 +54,7 @@ static void menu_music(void){
 static void title(void){
  native_link_gba_stop();wire_active=frozen=lobby_role=0;playing=linked=demo=presentation=0;native_app_status.playing=native_app_status.linked=native_app_status.demo=0;
  native_audio_gba_init(&audio);
- selection=0;opening_intro=cinematic=tutorial_start=0;menu_music();show(NFRONT_TITLE,0);arm_link();
+ selection=0;opening_intro=cinematic=tutorial_start=0;menu_music();show(NFRONT_TITLE,0);arm_link();last_probe-=165;
 }
 static unsigned error_code(void){
  unsigned owner=world.fault?world.fault:session.fault?0x80|session.fault:video.fault?0x90:runtime.fault?0xa0:0;
@@ -94,7 +95,10 @@ static void solo(unsigned is_demo,unsigned character){
  struct NativeSessionConfig c=config(1u<<character,character);linked=0;
  if(!is_demo)c.difficulty=native_options.difficulty;
  if(!begin(&c,&rng,is_demo))error();
- else if(!is_demo)session.auto_fire[character].enabled=native_options.autofire;
+ else if(!is_demo){
+  session.auto_fire[character].enabled=native_options.autofire;
+  if(native_link_radio_active())arm_link();
+ }
 }
 static void present(unsigned kind){
  struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
@@ -113,7 +117,11 @@ static void arm_link(void){
  struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
  struct NativeSessionConfig c=config(3,playing&&!demo&&!presentation?session.config.first_character:0);struct NativeLinkConfig wire;
  c.difficulty=playing&&!demo&&!presentation?session.config.difficulty:native_options.difficulty;
- wire_active=native_link_config(&wire,&c,&rng,vblank_count)&&native_link_gba_init(&link,&wire);
+ int host=playing&&!demo&&!presentation;
+ int known=native_link_radio_active();
+ wire_active=native_link_config(&wire,&c,&rng,vblank_count)&&
+   ((known&&native_link_radio_init(&link,&wire,!host))||native_link_gba_init(&link,&wire));
+ last_probe=vblank_count;
  lobby_role=0;
 }
 static void phase(unsigned control){link.control=(uint8_t)control;phase_started=vblank_count;native_link_gba_poll();}
@@ -185,15 +193,43 @@ static int activate_link(void){
  playing=linked=1;frozen=demo=presentation=0;
  native_app_status.playing=native_app_status.linked=1;native_app_status.demo=0;return 1;
 }
+static void end_link(void){
+ unsigned reason=link.state,guest=link.slot;
+ native_link_gba_stop();wire_active=linked=0;native_app_status.linked=0;
+ runtime.link=0;runtime.join_pending=runtime.link_consuming=0;
+ if(reason==NLINK_LOST||reason==NLINK_LEFT){
+  if(guest){title();return;}
+  if(!native_session_drop_partner(&world)){error();return;}
+  runtime.vblanks=0;arm_link();return;
+ }
+ playing=native_app_status.playing=0;show(NFRONT_LINK_ERROR,reason);
+}
 /* Automatic listening is independent of menus and simulation. Only the
  * cable master starts a new game; a guest may interrupt its attract demo. */
 static int service_link(void){
  if(!wire_active)return 0;
+ /* Probe only idle ports. Never take SIO away from a live cable.
+  * A title/demo waits as guest. A real solo game advertises as host. */
+ if(!linked&&!frozen&&!link.agreed&&!native_link_radio_active()&&
+    (uint32_t)(vblank_count-last_probe)>=180){
+  last_probe=vblank_count;
+  if(native_link_gba_release_idle()){
+   unsigned host=playing&&!demo&&!presentation;
+   struct NativeLinkConfig wire=link.config;
+   wire.session.first_character=host?session.config.first_character:0;
+   wire.session.difficulty=host?session.config.difficulty:native_options.difficulty;
+   wire.epoch=vblank_count;
+   if(!native_link_radio_init(&link,&wire,!host))arm_link();
+  }
+ }
  if(!native_link_gba_poll()){
   if(frozen){join_failed();return 1;}
-  if(linked){unsigned reason=link.state;native_link_gba_stop();wire_active=playing=linked=0;native_app_status.playing=native_app_status.linked=0;show(NFRONT_LINK_ERROR,reason);return 1;}
+  if(linked){end_link();return 1;}
   if(native_link_radio_active()){
-   unsigned reason=link.state;native_link_gba_stop();wire_active=0;show(NFRONT_LINK_ERROR,reason);return 1;
+   unsigned reason=link.state;native_link_gba_stop();wire_active=0;
+   if(playing&&!demo&&!presentation){arm_link();return 0;}
+   if(reason==NLINK_MISMATCH){playing=demo=presentation=0;show(NFRONT_LINK_ERROR,reason);return 1;}
+   arm_link();if(screen==NFRONT_LINK_WAIT)show(NFRONT_TITLE,0);return 0;
   }
   /* A passive listener has no partner yet, or a peer was unplugged. */
   arm_link();if(!playing&&screen==NFRONT_LINK_WAIT)show(NFRONT_TITLE,0);return 0;
@@ -206,8 +242,7 @@ static int service_link(void){
   if((!playing||demo||presentation)&&role!=lobby_role){
    playing=demo=presentation=0;native_app_status.playing=native_app_status.demo=0;
    native_audio_gba_init(&audio);menu_music();lobby_role=role;
-   if(native_link_radio_active())show(NFRONT_RADIO,link.slot?4:3);
-   else show(link.slot?NFRONT_LINK_WAIT:NFRONT_TITLE,1);
+   show(link.slot?NFRONT_LINK_WAIT:NFRONT_TITLE,1);
   }
  }
  if(link.slot){
@@ -225,7 +260,7 @@ static int service_link(void){
   }
   if(link.control==NLCTRL_DONE&&link.peer_running){if(!activate_link())error();return 1;}
  }else{
-  if(link.control==NLCTRL_IDLE&&playing&&!demo&&!presentation&&session.state==SESSION_PLAY&&(runtime.ready||video.commit_complete)&&!video.commit_pending){freeze_game();show(NFRONT_LINK_SYNC,0);phase(NLCTRL_JOIN);}
+  if(link.control==NLCTRL_IDLE&&playing&&!demo&&!presentation&&session.state==SESSION_PLAY&&!runtime.simulated&&(runtime.ready||video.commit_complete)&&!video.commit_pending){freeze_game();show(NFRONT_LINK_SYNC,0);phase(NLCTRL_JOIN);}
   else if(link.control==NLCTRL_JOIN&&link.peer_control==NLCTRL_ACCEPT)phase(NLCTRL_STREAM);
   else if(link.control==NLCTRL_STREAM&&link.peer_control==NLCTRL_STREAM){
    if(!transfer_world()){join_failed();return 1;}
@@ -245,30 +280,11 @@ static void merge_rankings(void){
  }
  for(unsigned i=0;i<10;i++){rankings[i].owner=0;rankings[i].rank=i+1;}
 }
-static unsigned rank_pending;
 static void menu_input(uint16_t keys,uint16_t edges){
  (void)keys;
- if(screen!=NFRONT_TITLE)rank_pending=0;
- if(screen==NFRONT_RADIO){
-  if(edges&2){title();return;}
-  if(!wire_active&&(edges&9)){
-   unsigned join=(edges&8)!=0;
-   struct SourceRng rng;source_random_seed(&rng,(uint16_t)vblank_count);
-   struct NativeSessionConfig c=config(3,0);struct NativeLinkConfig wire;
-   c.difficulty=native_options.difficulty;
-   wire_active=native_link_config(&wire,&c,&rng,vblank_count)&&native_link_radio_init(&link,&wire,join);
-   show(NFRONT_RADIO,wire_active?1+join:5);
-  }else if(wire_active&&link.agreed&&!link.slot&&(edges&1))begin_game(0);
-  return;
- }
  if(screen==NFRONT_TITLE){
-  if(selection<TITLE_COUNT&&(keys&0x300)==0x300&&(edges&0x300)&&(!wire_active||!link.agreed)){
-   rank_pending=0;native_link_gba_stop();wire_active=lobby_role=0;show(NFRONT_RADIO,0);return;
-  }
   unsigned options=selection>=TITLE_COUNT,row=native_menu_row(selection);
   if(edges)screen_age=0;
-  if(options||(edges&255))rank_pending=0;
-  if(!options&&(edges&0x300))rank_pending=1;
   if(edges&0xc0){
    selection=native_menu_move(selection,edges&64);row=native_menu_row(selection);
    native_frontend_menu(row,options);
@@ -282,10 +298,10 @@ static void menu_input(uint16_t keys,uint16_t edges){
    else start_game(row);
   }else if(edges&4)start_game(1);
   else if(edges&2)show(NFRONT_CONTROLS,0);
-  else if(rank_pending&&!(keys&0x300)){rank_pending=0;present(NPRESENT_RANKING);}
+  else if(edges&0x300)present(NPRESENT_RANKING);
   else if(screen_age>=600&&(!wire_active||!link.agreed)){solo(1,0);demo_index^=1;}
  }else if(screen==NFRONT_CONTROLS){if(edges&9)present(NPRESENT_TUTORIAL);else if(edges&2)title();}
- else if(screen==NFRONT_LINK_WAIT){(void)edges;}
+ else if(screen==NFRONT_LINK_WAIT){if(edges&2)title();}
  else if(screen==NFRONT_LINK_ERROR){if(edges&11)title();}
  else if(screen==NFRONT_RETURN){if(screen_age>=30||edges&11)title();}
  else if(screen==NFRONT_RANKING){if(screen_age>=600||edges&11)title();}
@@ -366,7 +382,7 @@ int main(void){
   if(playing&&!frozen){
    uint16_t local_keys=native_gba_read_keys(),keys[2]={0,0};keys[session.config.first_character]=local_keys;
    enum NativeFrameResult result=linked?native_runtime_link_pump(&runtime,local_keys,0):native_runtime_pump(&runtime,keys,0);
-   if(result==NATIVE_FRAME_ERROR){if(linked&&link.state>NLINK_RUNNING){unsigned reason=link.state;playing=linked=0;native_link_gba_stop();wire_active=0;show(NFRONT_LINK_ERROR,reason);}else error();continue;}
+   if(result==NATIVE_FRAME_ERROR){if(linked&&link.state>NLINK_RUNNING){end_link();}else error();continue;}
    if(result==NATIVE_FRAME_ADVANCED){native_app_status.frames++;
     if(presentation&&frontend_actors_done(&world)){
      unsigned kind=presentation,opening=opening_intro;

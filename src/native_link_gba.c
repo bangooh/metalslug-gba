@@ -14,7 +14,7 @@ static uint8_t position,in_position,in_length,slot;
 static uint8_t role_ready,ready_samples,ready_si;
 static uint16_t ready_line;
 #include "radio_packet.h"
-extern int radio_open(unsigned),radio_ready(void),radio_exchange(const uint16_t*,uint16_t*);
+extern int radio_open(unsigned),radio_ready(void),radio_exchange(const uint16_t*,unsigned,uint16_t*);
 extern void radio_stop(void);
 static struct RadioRx radio_rx;
 static unsigned wireless,part,last_line;
@@ -49,6 +49,18 @@ void native_link_gba_stop(void){
  uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
  R16(0x04000200)&=(uint16_t)~160;R16(0x04000128)=0;R16(0x0400010a)=0;R16(0x04000202)=128;
  connection=0;bulk_receive=0;bulk_context=0;role_ready=ready_samples=0;native_irq_set(7,0,0);native_irq_set(5,0,0);R16(0x04000208)=ime;
+}
+/* An open port may read READY with SI high. Protect a master, a
+ * pending IRQ, and a slave already receiving the cable handshake. */
+int native_link_gba_release_idle(void){
+ uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
+ struct NativeLink*l=connection;
+ unsigned port=R16(0x04000128);
+ int idle=l&&!wireless&&!bulk_receive&&!l->agreed&&l->state==NLINK_HELLO&&
+  !(port&128)&&(port&12)!=8&&!(R16(0x04000202)&128)&&!in_position&&
+  native_link_diagnostic.peer_slot==255;
+ if(idle)native_link_gba_stop();
+ R16(0x04000208)=ime;return idle;
 }
 int native_link_gba_init(struct NativeLink*l,const struct NativeLinkConfig*c){
  if(!l||!c)return 0;uint16_t ime=R16(0x04000208);R16(0x04000208)=0;native_link_gba_stop();
@@ -125,6 +137,10 @@ void native_link_gba_irq(void){
 int native_link_gba_leave_complete(void){return leave_sent;}
 void native_link_gba_send(const uint16_t*p,unsigned n){
  if(!p||n<4||n>NLINK_WORDS)return;
+ if(wireless){
+  for(unsigned i=0;i<n;i++)transmit[1][i]=p[i];
+  lengths[1]=n;return;
+ }
  uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
  unsigned next=active^1;for(unsigned i=0;i<n;i++)transmit[next][i]=p[i];lengths[next]=(uint8_t)n;
  pending=(uint8_t)next;__asm__ volatile("":::"memory");pending_valid=1;R16(0x04000208)=ime;
@@ -132,7 +148,8 @@ void native_link_gba_send(const uint16_t*p,unsigned n){
 void native_link_gba_bulk(void (*receive_hook)(void*,const uint16_t*,unsigned),void*ctx){
  uint16_t ime=R16(0x04000208);R16(0x04000208)=0;
  bulk_context=ctx;bulk_receive=receive_hook;
- if(!receive_hook){published_valid=0;publish_locked();}
+ if(wireless){part=0;radio_rx.mask=0;lengths[1]=0;}
+ else if(!receive_hook){published_valid=0;publish_locked();}
  R16(0x04000208)=ime;
 }
 int native_link_radio_init(struct NativeLink*l,const struct NativeLinkConfig*c,unsigned join){
@@ -147,23 +164,28 @@ static int radio_poll(struct NativeLink*l){
  if(l->state>NLINK_RUNNING)return 0;
  unsigned line=R16(0x04000006);
  unsigned elapsed=line>=last_line?line-last_line:line+228-last_line;
- if(elapsed<(role_ready?55u:170u))return 1;
+ if(elapsed<(bulk_receive?30u:role_ready?55u:170u))return 1;
  last_line=line;
  if(!role_ready){
   int ready=radio_ready();
   if(ready<0)goto lost;
-  if(!ready)return 1;
+  if(!ready){l->age=0;return 1;}
   role_ready=1;native_link_diagnostic.peer_slot=slot^1;
  }
- uint16_t tx[8],rx[8];
- unsigned n=native_link_packet(l,transmit[0]);
+ uint16_t tx[40],rx[40];
+ const uint16_t*p=transmit[bulk_receive!=0];
+ unsigned n=bulk_receive?lengths[1]:native_link_packet(l,transmit[0]);
  if(!n)goto lost;
- radio_pack(transmit[0],n,&part,tx);
- int got=radio_exchange(tx,rx);
- if(got<0)goto lost;
+ unsigned len=radio_encode(p,n,&part,tx);
+ int got=radio_exchange(tx,len,rx);
+ /* A transient command failure must not end an established session.
+  * Only fresh peer progress resets the shared cable/RFU deadline. */
+ if(got<0){if(l->state==NLINK_RUNNING)return 1;goto lost;}
  if(l->leave&&!part)leave_sent=1;
  if(got){
-  unsigned words=radio_unpack(&radio_rx,rx,receive[0]);
+  unsigned words=radio_decode(&radio_rx,rx,got,l->config.epoch,receive[0]);
+  if(words&&bulk_receive){bulk_receive(bulk_context,receive[0],words);return 1;}
+  if(words&&receive[0][2]==NLINK_BULK_DATA)return 1;
   if(words)return native_link_receive(l,receive[0],words);
  }
  return 1;

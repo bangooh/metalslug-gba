@@ -60,5 +60,6 @@ int native_session_begin(struct NativeSession*,struct NativePlayWorld*,
  * RETURN_TITLE is an explicit handoff; title/attract are still separate. */
 int native_session_frame(struct NativeSession*,struct NativePlayWorld*,
  const struct NativeSessionInput*);
+int native_session_drop_partner(struct NativePlayWorld*);
 int native_session_autofire_hud(struct NativePlayWorld*);
 #endif

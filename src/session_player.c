@@ -2,6 +2,29 @@
 /*2575C/25766 and25780..25E90. Body movement remains in its later fixed
  * slot; this controller owns lives/joins and never calls body_tick twice. */
 static void schedule(struct NativePlayerControl*c,unsigned state){c->state=state;c->entry=1;}
+/* Keep the host, map, active projectiles and fixed player storage intact.
+ * A returning partner enters through the normal free-play join controller. */
+int native_session_drop_partner(struct NativePlayWorld*w){
+ struct NativeSession*s=w->session;
+ unsigned host=s->config.first_character,guest=host^1;
+ if(!play_world_retire_partner(w,guest))return 0;
+ s->config.initial_players=1u<<host;
+ w->results.live_active[guest]=0;
+ w->interactions.rescued[guest]=0;
+ s->auto_fire[guest]=(struct NativeAutofire){0};
+ struct NativeEntity*controller=entity_get(&w->entities,s->controllers[guest]);
+ if(controller)controller->payload.group.phase=controller->payload.group.command=0;
+ s->player[guest]=(struct NativePlayerControl){.state=PC_STOP};
+ if(s->state==SESSION_PLAY||s->state==SESSION_FINAL){
+  schedule(&s->player[guest],PC_IDLE);
+  if(!session_hud_clear(w,guest))return 0;
+  /* If the host had already exhausted all lives, allow a free re-entry. */
+  if(!w->results.live_active[host]&&s->config.free_play&&s->state==SESSION_PLAY){
+   w->results.live_active[host]=1;schedule(&s->player[host],PC_NEW);
+  }
+ }
+ return 1;
+}
 static int body_idle(struct NativePlayWorld*w,unsigned slot){struct PlayerBodyState*p=w->weapons.players[slot];return !p||p->life_retired;}
 static int prompt(struct NativePlayWorld*w,unsigned slot,unsigned text){
  /* CONNECT CABLE is wider and P2 starts one column earlier than the

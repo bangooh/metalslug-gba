@@ -27,4 +27,30 @@ static inline unsigned radio_unpack(struct RadioRx*r,const uint16_t in[8],uint16
  r->mask=0;
  return p[0]==0x4d53&&p[1]==n&&p[n-1]==r->id?n:0;
 }
+/* ACK is 11 words on the cable. Reconstruct fixed fields and session
+ * epoch before verifying its original CRC. Never trust a peer length. */
+static inline unsigned radio_encode(const uint16_t*p,unsigned n,unsigned*part,uint16_t out[40]){
+ if(n==11&&p[2]==0x5341){
+  out[0]=p[2];out[1]=p[3];for(unsigned i=0;i<6;i++)out[i+2]=p[i+5];return 8;
+ }
+ if(n>=12&&n<=40&&p[2]==0x5344){
+  for(unsigned i=0;i<40;i++)out[i]=i<n?p[i]:0;
+  return 40;
+ }
+ radio_pack(p,n,part,out);return 8;
+}
+static inline unsigned radio_decode(struct RadioRx*r,const uint16_t*in,unsigned words,uint32_t epoch,uint16_t*p){
+ if(words==40){
+  if(in[0]!=0x4d53||in[1]<12||in[1]>40||in[2]!=0x5344)return 0;
+  for(unsigned i=0;i<in[1];i++)p[i]=in[i];
+  r->mask=0;return p[1];
+ }
+ if(words!=8)return 0;
+ if(in[0]==0x5341){
+  p[0]=0x4d53;p[1]=11;p[2]=in[0];p[3]=in[1];p[4]=epoch>>16;
+  for(unsigned i=0;i<6;i++)p[i+5]=in[i+2];
+  r->mask=0;return 11;
+ }
+ return radio_unpack(r,in,p);
+}
 #endif
